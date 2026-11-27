@@ -172,14 +172,21 @@ def batch_revoke():
 
 
 @contextmanager
-def hold_reads(table):
-    # Fixture-only locks. Match the waiter to this particular holder and relation,
-    # not just any busy connection in PostgreSQL.
+def database_barrier(statement):
     with subprocess.Popen(psql, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as lock:
         lock.stdin.write(f"BEGIN; SET LOCAL idle_in_transaction_session_timeout='30s'; "
-                         f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE; SELECT pg_backend_pid();\n")
+                         f"{statement}; SELECT pg_backend_pid();\n")
         lock.stdin.flush()
         pid = int(lock.stdout.readline())
+        try:
+            yield pid
+        finally:
+            lock.communicate("COMMIT;\n", timeout=5)
+
+
+@contextmanager
+def hold_reads(table):
+    with database_barrier(f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE") as pid:
         def wait_for_reader(count=1, ownership_only=False):
             ownership = "AND a.query ILIKE '%SELECT DISTINCT session_id FROM account_access_sessions%'" if ownership_only else ""
             query = f"""SELECT count(DISTINCT l.pid) >= {count} FROM pg_locks l
@@ -188,10 +195,7 @@ def hold_reads(table):
                         AND {pid}=ANY(pg_blocking_pids(l.pid)) {ownership}"""
             wait_for(lambda: subprocess.check_output(psql + ["-c", query], text=True).strip() == "t",
                      f"no HTTP reader blocked on {table}")
-        try:
-            yield wait_for_reader
-        finally:
-            lock.communicate("COMMIT;\n", timeout=5)
+        yield wait_for_reader
 
 
 def overlapping_single_revokes():
@@ -327,6 +331,61 @@ def revoke_refresh_race(*, batch, revoke_first):
           f"{path}: affected renewal of an unselected session")
 
 
+def logout_all_refresh_race(logout_first):
+    case = 81 if logout_first else 82
+    ip = f"192.0.2.{case}"
+    origin = {"X-Forwarded-For": ip}
+    mobile = f"+86139000991{case}"
+    target, device = login(mobile, ip)
+    other, other_device = login(mobile, ip)
+    foreign, foreign_device = login(f"+86139000992{case}", ip)
+    foreign_sid = current(foreign)
+    check(target["userId"] == other["userId"] != foreign["userId"] and current(target) != current(other),
+          "invalid logout-all fixture")
+    def issued():
+        return Path(log_file).read_bytes().count(b"auth.account.issued")
+
+    def waiter(blocker, pattern):
+        query = f"""SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+                    AND query ILIKE '{pattern}' AND {blocker}=ANY(pg_blocking_pids(pid))"""
+        def get():
+            return subprocess.check_output(psql + ["-c", query], text=True).strip()
+        wait_for(get, f"did not observe blocked {pattern}")
+        return int(get())
+
+    before = issued()
+    check(before > 0, "missing signing log")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        # A row lock queues the version bump before the signing fence. A SHARE
+        # table lock instead blocks only the bump, letting refresh finish first.
+        lock = (f"DO $$ BEGIN PERFORM id FROM account_users WHERE id={int(target['userId'])} FOR UPDATE; END $$"
+                if logout_first else "LOCK TABLE account_users IN SHARE MODE")
+        with database_barrier(lock) as holder:
+            logout = pool.submit(http, "/app/auth/logout-all", other["accessToken"], {})
+            updater = waiter(holder, '%UPDATE%account_users%session_version%')
+            pending = pool.submit(refresh, target, device, 401 if logout_first else 200, origin)
+            if logout_first:
+                waiter(updater, '%account_users%FOR SHARE%')
+            else:
+                successor = pending.result()
+                check(successor["refreshToken"] != target["refreshToken"] and
+                      http(profile, successor["accessToken"])["id"] == target["userId"],
+                      "refresh winner not usable before logout")
+        logout.result()
+        if logout_first:
+            check(pending.result() == 10009, "stale refresh did not reject the account version")
+        else:
+            http(profile, successor["accessToken"], expected=401)
+            check(refresh(successor, device, 401, origin) == 10009, "successor survived logout-all")
+    for bundle, dev in ((target, device), (other, other_device)):
+        http(profile, bundle["accessToken"], expected=401)
+        check(refresh(bundle, dev, 401, origin) == 10009, "original session survived logout-all")
+    check(issued() == before + (0 if logout_first else 1), "unexpected issuance during logout-all")
+    renewed = refresh(foreign, foreign_device, headers=origin)
+    check(current(renewed) == foreign_sid and http(profile, renewed["accessToken"])["id"] == foreign["userId"],
+          "logout-all affected another account")
+
+
 if __name__ == "__main__":
     run()
     batch_revoke()
@@ -337,3 +396,5 @@ if __name__ == "__main__":
     for batch in (False, True):
         revoke_refresh_race(batch=batch, revoke_first=True)
         revoke_refresh_race(batch=batch, revoke_first=False)
+    logout_all_refresh_race(logout_first=True)
+    logout_all_refresh_race(logout_first=False)
