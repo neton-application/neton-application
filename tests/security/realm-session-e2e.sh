@@ -157,7 +157,7 @@ else
 fi
 echo "[4] 退出只吊销当前会话"
 if python3 "$HERE/account-session-revoke.py" "$U" "$DB" "$REDIS_PORT" "$WORK/logs/all.log"; then
-  pass "会员单次/批量精确注销、隔离、旧批次重试与两种刷新竞态"
+  pass "会员精确注销、批次重试、两个并发批次重叠仅计一次与两种刷新竞态"
 else
   fail "会员单次/批量精确注销验收"
 fi

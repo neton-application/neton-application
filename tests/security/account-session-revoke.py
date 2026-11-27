@@ -145,23 +145,23 @@ def batch_revoke():
 
     body = {"sessionIds": [sa, sf, sb, sa, sf]}
 
-    def submit():
+    def submit(expected):
         result = http(sessions + "/revoke-batch", keeper["accessToken"], body)
-        check(result["revoked"] == 2, "batch count is not the distinct owned target count")
+        check(result["revoked"] == expected, "batch did not count newly revoked sessions")
 
     def denied():
         for bundle, device in [(a, da), (b, db_device)]:
             http(profile, bundle["accessToken"], expected=401)
             check(refresh(bundle, device, expected=401) == 10010, "selected refresh not revoked")
 
-    submit()
+    submit(2)
     denied()
     # A new login on the very same device is NOT a target of the original batch.
     fresh, dn = login(owner, "192.0.2.11", da)
     sn = current(fresh)
     check(fresh["userId"] == keeper["userId"] and sn not in {sa, sb, sk, sf},
           "relogin did not create a distinct session")
-    submit()
+    submit(0)
     denied()
     for bundle, device, sid in [(keeper, dk, sk), (fresh, dn, sn), (foreign, df, sf)]:
         check(http(profile, bundle["accessToken"])["id"] == bundle["userId"],
@@ -180,16 +180,39 @@ def hold_reads(table):
                          f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE; SELECT pg_backend_pid();\n")
         lock.stdin.flush()
         pid = int(lock.stdout.readline())
-        def wait_for_reader():
-            query = f"""SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted
+        def wait_for_reader(count=1, ownership_only=False):
+            ownership = "AND a.query ILIKE '%SELECT DISTINCT session_id FROM account_access_sessions%'" if ownership_only else ""
+            query = f"""SELECT count(DISTINCT l.pid) >= {count} FROM pg_locks l
+                        JOIN pg_stat_activity a ON a.pid=l.pid WHERE NOT granted
                         AND relation='{table}'::regclass AND mode='AccessShareLock'
-                        AND {pid}=ANY(pg_blocking_pids(pid)))"""
+                        AND {pid}=ANY(pg_blocking_pids(l.pid)) {ownership}"""
             wait_for(lambda: subprocess.check_output(psql + ["-c", query], text=True).strip() == "t",
                      f"no HTTP reader blocked on {table}")
         try:
             yield wait_for_reader
         finally:
             lock.communicate("COMMIT;\n", timeout=5)
+
+
+def overlapping_batches():
+    devices = [login("+8613900099141", f"192.0.2.{i}") for i in range(41, 45)]
+    bundles = [bundle for bundle, _ in devices]
+    left, shared, right, survivor = [current(bundle) for bundle in bundles]
+    check(len({left, shared, right, survivor}) == 4 and len({b["userId"] for b in bundles}) == 1,
+          "invalid overlapping batch fixture")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with hold_reads("account_access_sessions") as wait:
+            jobs = [pool.submit(http, sessions + "/revoke-batch", bundles[-1]["accessToken"],
+                                {"sessionIds": ids}) for ids in ([left, shared], [shared, right])]
+            wait(count=2, ownership_only=True)
+        counts = sorted(job.result()["revoked"] for job in jobs)
+    check(counts == [1, 2], f"expected one winner for the shared session; got {counts}")
+    for bundle, device in devices[:-1]:
+        http(profile, bundle["accessToken"], expected=401)
+        check(refresh(bundle, device, expected=401) == 10010, "selected refresh not revoked")
+    renewed = refresh(*devices[-1])
+    check(current(renewed) == survivor and http(profile, renewed["accessToken"])["id"] == bundles[-1]["userId"],
+          "unselected session failed to renew")
 
 
 def revoke_refresh_race(revoke_first):
@@ -248,5 +271,6 @@ def revoke_refresh_race(revoke_first):
 if __name__ == "__main__":
     run()
     batch_revoke()
+    overlapping_batches()
     revoke_refresh_race(revoke_first=True)
     revoke_refresh_race(revoke_first=False)
