@@ -194,6 +194,27 @@ def hold_reads(table):
             lock.communicate("COMMIT;\n", timeout=5)
 
 
+def overlapping_single_revokes():
+    mobile = "+8613900099161"
+    target, target_device = login(mobile, "192.0.2.61")
+    keeper, keeper_device = login(mobile, "192.0.2.62")
+    target_sid, keeper_sid = map(current, (target, keeper))
+    check(target_sid != keeper_sid and target["userId"] == keeper["userId"], "invalid two-login fixture")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with hold_reads("account_access_sessions") as wait:
+            jobs = [pool.submit(http, sessions + "/revoke", keeper["accessToken"], {"sessionId": target_sid})
+                    for _ in range(2)]
+            wait(count=2, ownership_only=True)
+        counts = sorted(job.result()["revoked"] for job in jobs)
+    check(counts == [0, 1], f"expected exactly one new revocation, got {counts}")
+    http(profile, target["accessToken"], expected=401)
+    check(refresh(target, target_device, expected=401) == 10010, "target refresh was not revoked")
+    renewed = refresh(keeper, keeper_device)
+    check(current(renewed) == keeper_sid and http(profile, renewed["accessToken"])["id"] == keeper["userId"],
+          "unselected session could not renew with the same identity")
+
+
 def overlapping_batches():
     devices = [login("+8613900099141", f"192.0.2.{i}") for i in range(41, 45)]
     bundles = [bundle for bundle, _ in devices]
@@ -304,6 +325,7 @@ def revoke_refresh_race(revoke_first):
 if __name__ == "__main__":
     run()
     batch_revoke()
+    overlapping_single_revokes()
     overlapping_batches()
     single_batch_overlap(single_first=True)
     single_batch_overlap(single_first=False)
