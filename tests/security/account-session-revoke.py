@@ -215,6 +215,39 @@ def overlapping_batches():
           "unselected session failed to renew")
 
 
+def single_batch_overlap(single_first):
+    mobile = "+8613900099151" if single_first else "+8613900099152"
+    devices = [login(mobile, f"192.0.2.{i}") for i in range(51, 54)]
+    shared, extra, keeper = [bundle for bundle, _ in devices]
+    sid, extra_sid, keeper_sid = map(current, (shared, extra, keeper))
+    check(len({sid, extra_sid, keeper_sid}) == 3 and shared["userId"] == extra["userId"] == keeper["userId"],
+          "invalid single/batch fixture")
+    single = (sessions + "/revoke", keeper["accessToken"], {"sessionId": sid})
+    batch = (sessions + "/revoke-batch", keeper["accessToken"], {"sessionIds": [sid, extra_sid]})
+    first, second = (single, batch) if single_first else (batch, single)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        # The first request has passed auth. Only the second needs account_users
+        # while the first finishes its ownership query and revocation.
+        with ExitStack() as ownership:
+            wait = ownership.enter_context(hold_reads("account_access_sessions"))
+            winner = pool.submit(http, *first)
+            wait(ownership_only=True)
+            with hold_reads("account_users") as wait_auth:
+                follower = pool.submit(http, *second)
+                wait_auth()
+                ownership.close()
+                first_count = winner.result()["revoked"]
+            second_count = follower.result()["revoked"]
+    counts = (first_count, second_count)
+    check(counts == ((1, 1) if single_first else (2, 0)), f"{first[0]} first: unexpected counts {counts}")
+    for bundle, device in devices[:2]:
+        http(profile, bundle["accessToken"], expected=401)
+        check(refresh(bundle, device, expected=401) == 10010, "selected refresh not revoked")
+    renewed = refresh(*devices[2])
+    check(current(renewed) == keeper_sid and http(profile, renewed["accessToken"])["id"] == keeper["userId"],
+          "unselected session could not renew with the same identity")
+
+
 def revoke_refresh_race(revoke_first):
     mobile, ip = ("+8613900099131", "192.0.2.31") if revoke_first else ("+8613900099132", "192.0.2.32")
     origin = {"X-Forwarded-For": ip}
@@ -272,5 +305,7 @@ if __name__ == "__main__":
     run()
     batch_revoke()
     overlapping_batches()
+    single_batch_overlap(single_first=True)
+    single_batch_overlap(single_first=False)
     revoke_refresh_race(revoke_first=True)
     revoke_refresh_race(revoke_first=False)
