@@ -269,15 +269,20 @@ def single_batch_overlap(single_first):
           "unselected session could not renew with the same identity")
 
 
-def revoke_refresh_race(revoke_first):
-    mobile, ip = ("+8613900099131", "192.0.2.31") if revoke_first else ("+8613900099132", "192.0.2.32")
+def revoke_refresh_race(*, batch, revoke_first):
+    case = (31 if batch else 71) + (0 if revoke_first else 1)
+    mobile, ip = f"+86139000991{case}", f"192.0.2.{case}"
     origin = {"X-Forwarded-For": ip}
     target, device = login(mobile, ip)
-    second, second_device = login(mobile, ip)
+    extra_targets = [login(mobile, ip)] if batch else []
     keeper, other_device = login(mobile, ip)
-    sid, second_sid, other_sid = map(current, (target, second, keeper))
-    check(len({sid, second_sid, other_sid}) == 3 and target["userId"] == second["userId"] == keeper["userId"],
+    selected = [target] + [bundle for bundle, _ in extra_targets]
+    ids = [current(bundle) for bundle in selected]
+    other_sid = current(keeper)
+    check(len(set(ids)) == len(ids) and other_sid not in ids and
+          all(bundle["userId"] == keeper["userId"] for bundle in selected),
           "invalid race sessions")
+    path, body = ("/revoke-batch", {"sessionIds": ids}) if batch else ("/revoke", {"sessionId": ids[0]})
     def issue_count():
         return Path(log_file).read_bytes().count(b"auth.account.issued")
 
@@ -285,9 +290,8 @@ def revoke_refresh_race(revoke_first):
     check(before > 0, "missing account signing evidence")
     with ThreadPoolExecutor(max_workers=2) as pool:
         def start_revoke(wait):
-            job = pool.submit(http, sessions + "/revoke-batch", keeper["accessToken"],
-                              {"sessionIds": [sid, second_sid]})
-            wait()
+            job = pool.submit(http, sessions + path, keeper["accessToken"], body)
+            wait(ownership_only=True)
             return job
 
         if revoke_first:
@@ -299,7 +303,7 @@ def revoke_refresh_race(revoke_first):
                     pending = pool.submit(refresh, target, device, 401, origin)
                     wait()
                     ownership.close()
-                    check(revoke.result()["revoked"] == 2, "batch did not revoke both targets")
+                    check(revoke.result()["revoked"] == len(ids), f"{path}: wrong revocation count")
                 check(pending.result() == 10010, "in-flight refresh did not report revocation")
             check(issue_count() == before, "revocation-first race signed credentials")
         else:
@@ -309,17 +313,18 @@ def revoke_refresh_race(revoke_first):
                 check(successor["refreshToken"] != target["refreshToken"], "refresh did not rotate")
                 check(http(profile, successor["accessToken"])["id"] == target["userId"],
                       "successor was not usable before revocation")
-            check(revoke.result()["revoked"] == 2, "batch did not revoke both targets")
+            check(revoke.result()["revoked"] == len(ids), f"{path}: wrong revocation count")
             http(profile, successor["accessToken"], expected=401)
             check(refresh(successor, device, 401, origin) == 10010, "successor escaped revocation")
             check(issue_count() == before + 1, "refresh-first race did not issue exactly one bundle")
 
     http(profile, target["accessToken"], expected=401)
-    http(profile, second["accessToken"], expected=401)
-    check(refresh(second, second_device, 401, origin) == 10010, "second selected session survived")
+    for second, second_device in extra_targets:
+        http(profile, second["accessToken"], expected=401)
+        check(refresh(second, second_device, 401, origin) == 10010, "second selected session survived")
     renewed = refresh(keeper, other_device, headers=origin)
     check(current(renewed) == other_sid and http(profile, renewed["accessToken"])["id"] == keeper["userId"],
-          "batch affected renewal of an unselected session")
+          f"{path}: affected renewal of an unselected session")
 
 
 if __name__ == "__main__":
@@ -329,5 +334,6 @@ if __name__ == "__main__":
     overlapping_batches()
     single_batch_overlap(single_first=True)
     single_batch_overlap(single_first=False)
-    revoke_refresh_race(revoke_first=True)
-    revoke_refresh_race(revoke_first=False)
+    for batch in (False, True):
+        revoke_refresh_race(batch=batch, revoke_first=True)
+        revoke_refresh_race(batch=batch, revoke_first=False)
