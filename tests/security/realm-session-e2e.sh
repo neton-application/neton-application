@@ -118,12 +118,30 @@ c=$(curl -s -o /dev/null -w "%{http_code}" "$U/admin/system/user/profile/get" -H
 expect "Cookie 读请求不需要头" "$c" "200"
 
 echo "[3] 刷新令牌单次使用"
-r1=$(envelope POST /admin/system/auth/refresh-token "" "{\"refreshToken\":\"$A_REF\"}"); N_ACC=$(echo "$r1" | json "['data']['accessToken']")
-r2=$(envelope POST /admin/system/auth/refresh-token "" "{\"refreshToken\":\"$A_REF\"}")
-[ -n "$N_ACC" ] && pass "首次刷新成功" || fail "首次刷新失败: $r1"
-[ -n "$(echo "$r2" | json "['data']['accessToken']")" ] && pass "并发窗口内重复刷新放行（多页签同时过期）" || fail "并发刷新被拒: $r2"
+issued_before=$(grep -cF 'auth.admin.issued' "$WORK/logs/all.log") || { fail "缺少签发日志基线"; exit 1; }
+refresh_probe() {
+  curl -sS -D "$WORK/refresh-$1.headers" -o "$WORK/refresh-$1.json" -H "$CT" \
+    -d "{\"refreshToken\":\"$A_REF\"}" "$U/admin/system/auth/refresh-token"
+}
+refresh_probe 1 & first_pid=$!
+refresh_probe 2 & second_pid=$!
+wait "$first_pid" && wait "$second_pid" || { fail "刷新传输失败"; exit 1; }
+winner=1; loser=2
+if [ "$(json "['code']" < "$WORK/refresh-1.json")" = "10205" ]; then winner=2; loser=1; fi
+r1=$(cat "$WORK/refresh-$winner.json"); r2=$(cat "$WORK/refresh-$loser.json")
+N_ACC=$(echo "$r1" | json "['data']['accessToken']")
+[ -n "$N_ACC" ] && pass "首次刷新成功" || fail "未得到赢家凭据"
+if grep -qi '^set-cookie:' "$WORK/refresh-$loser.headers"; then fail "失败响应修改 Cookie"; else pass "失败响应不修改 Cookie"; fi
+expect "窗口内重复刷新返回冲突" "$(echo "$r2" | json "['code']")" "10205"
+issued_after=$(grep -cF 'auth.admin.issued' "$WORK/logs/all.log")
+expect "两请求只实际签发一套（同步日志）" "$((issued_after - issued_before))" "1"
+expect "赢家 access 仍可访问受保护接口" "$(status GET /admin/system/user/profile/get "$N_ACC")" "200"
+expect "赢家身份不变" "$(envelope GET /admin/system/user/profile/get "$N_ACC" | json "['data']['id']")" "$(echo "$AL" | json "['data']['userId']")"
 q "SELECT 1" >/dev/null
 JTI_KEY=$(rc --scan --pattern 'neton:auth:refresh:used:admin:*' | head -1)
+NEXT_REF=$(echo "$r1" | json "['data']['refreshToken']")
+rnext=$(envelope POST /admin/system/auth/refresh-token "" "{\"refreshToken\":\"$NEXT_REF\"}")
+[ -n "$(echo "$rnext" | json "['data']['accessToken']")" ] && pass "赢家 refresh 仍可兑换" || fail "赢家无法续期"
 rc set "$JTI_KEY" "$(( $(date +%s) - 120 ))" >/dev/null   # 把首次使用时间挪到窗口外，模拟被盗用后重放
 r3=$(envelope POST /admin/system/auth/refresh-token "" "{\"refreshToken\":\"$A_REF\"}")
 expect "窗口外重复使用 → 拒绝" "$(echo "$r3" | json "['data']['accessToken']")" ""
