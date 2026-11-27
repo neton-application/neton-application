@@ -6,8 +6,11 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, ExitStack
+from pathlib import Path
 
-base, db, redis_port = sys.argv[1:]
+base, db, redis_port, log_file = sys.argv[1:]
 psql = ["psql", "-XqAtw", "-v", "ON_ERROR_STOP=1", "-d", db]
 profile = "/app/member/user/get"
 sessions = "/app/account/sessions"
@@ -61,9 +64,9 @@ def current(bundle):
     return ids.pop()
 
 
-def refresh(bundle, device, expected=200):
+def refresh(bundle, device, expected=200, headers=None):
     return http("/app/auth/refresh-token", body={"refreshToken": bundle["refreshToken"],
-                "deviceId": device}, expected=expected)
+                "deviceId": device}, expected=expected, headers=headers)
 
 
 def wait_for(predicate, message):
@@ -168,6 +171,82 @@ def batch_revoke():
               "non-target could not renew with the same identity and session")
 
 
+@contextmanager
+def hold_reads(table):
+    # Fixture-only locks. Match the waiter to this particular holder and relation,
+    # not just any busy connection in PostgreSQL.
+    with subprocess.Popen(psql, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as lock:
+        lock.stdin.write(f"BEGIN; SET LOCAL idle_in_transaction_session_timeout='30s'; "
+                         f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE; SELECT pg_backend_pid();\n")
+        lock.stdin.flush()
+        pid = int(lock.stdout.readline())
+        def wait_for_reader():
+            query = f"""SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted
+                        AND relation='{table}'::regclass AND mode='AccessShareLock'
+                        AND {pid}=ANY(pg_blocking_pids(pid)))"""
+            wait_for(lambda: subprocess.check_output(psql + ["-c", query], text=True).strip() == "t",
+                     f"no HTTP reader blocked on {table}")
+        try:
+            yield wait_for_reader
+        finally:
+            lock.communicate("COMMIT;\n", timeout=5)
+
+
+def revoke_refresh_race(revoke_first):
+    mobile, ip = ("+8613900099131", "192.0.2.31") if revoke_first else ("+8613900099132", "192.0.2.32")
+    origin = {"X-Forwarded-For": ip}
+    target, device = login(mobile, ip)
+    second, second_device = login(mobile, ip)
+    keeper, other_device = login(mobile, ip)
+    sid, second_sid, other_sid = map(current, (target, second, keeper))
+    check(len({sid, second_sid, other_sid}) == 3 and target["userId"] == second["userId"] == keeper["userId"],
+          "invalid race sessions")
+    def issue_count():
+        return Path(log_file).read_bytes().count(b"auth.account.issued")
+
+    before = issue_count()
+    check(before > 0, "missing account signing evidence")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        def start_revoke(wait):
+            job = pool.submit(http, sessions + "/revoke-batch", keeper["accessToken"],
+                              {"sessionIds": [sid, second_sid]})
+            wait()
+            return job
+
+        if revoke_first:
+            # Let revoke finish authentication before locking account_users (auth
+            # reads that table too). Keep refresh blocked until revoke returns.
+            with ExitStack() as ownership:
+                revoke = start_revoke(ownership.enter_context(hold_reads("account_access_sessions")))
+                with hold_reads("account_users") as wait:
+                    pending = pool.submit(refresh, target, device, 401, origin)
+                    wait()
+                    ownership.close()
+                    check(revoke.result()["revoked"] == 2, "batch did not revoke both targets")
+                check(pending.result() == 10010, "in-flight refresh did not report revocation")
+            check(issue_count() == before, "revocation-first race signed credentials")
+        else:
+            with hold_reads("account_access_sessions") as wait:
+                revoke = start_revoke(wait)
+                successor = refresh(target, device, headers=origin)
+                check(successor["refreshToken"] != target["refreshToken"], "refresh did not rotate")
+                check(http(profile, successor["accessToken"])["id"] == target["userId"],
+                      "successor was not usable before revocation")
+            check(revoke.result()["revoked"] == 2, "batch did not revoke both targets")
+            http(profile, successor["accessToken"], expected=401)
+            check(refresh(successor, device, 401, origin) == 10010, "successor escaped revocation")
+            check(issue_count() == before + 1, "refresh-first race did not issue exactly one bundle")
+
+    http(profile, target["accessToken"], expected=401)
+    http(profile, second["accessToken"], expected=401)
+    check(refresh(second, second_device, 401, origin) == 10010, "second selected session survived")
+    renewed = refresh(keeper, other_device, headers=origin)
+    check(current(renewed) == other_sid and http(profile, renewed["accessToken"])["id"] == keeper["userId"],
+          "batch affected renewal of an unselected session")
+
+
 if __name__ == "__main__":
     run()
     batch_revoke()
+    revoke_refresh_race(revoke_first=True)
+    revoke_refresh_race(revoke_first=False)
