@@ -19,12 +19,12 @@ REDIS_PORT="${E2E_REDIS_PORT:-6398}"
 U="http://127.0.0.1:$PORT"
 CT="Content-Type: application/json"
 WORK="$(mktemp -d)"
-PASS=0; FAIL=0; APP_PID=""; REDIS_PID=""
+PASS=0; FAIL=0; APP_PID=""; REDIS_PID=""; DB_OWNED=0
 
 cleanup() {
   [ -n "$APP_PID" ] && kill "$APP_PID" 2>/dev/null && wait "$APP_PID" 2>/dev/null
   [ -n "$REDIS_PID" ] && kill "$REDIS_PID" 2>/dev/null && wait "$REDIS_PID" 2>/dev/null
-  dropdb --if-exists --force "$DB" 2>/dev/null
+  if [ "$DB_OWNED" = 1 ]; then dropdb --if-exists --force "$DB" 2>/dev/null; fi
   rm -rf "$WORK"
 }
 trap cleanup EXIT INT TERM
@@ -51,8 +51,14 @@ export NETON_SECURITY__VERIFICATION__RESEND_COOLDOWN_SECONDS=0
 export NETON_REDIS__PORT="$REDIS_PORT"
 
 # ── 环境 ──
-redis-server --port "$REDIS_PORT" --save "" --appendonly no >"$WORK/redis.log" 2>&1 & REDIS_PID=$!
+redis-server --bind 127.0.0.1 --port "$REDIS_PORT" --save "" --appendonly no >"$WORK/redis.log" 2>&1 & REDIS_PID=$!
+redis_owned() {
+  kill -0 "$REDIS_PID" 2>/dev/null && rc --raw INFO server 2>/dev/null | tr -d '\r' | grep -Fxq "process_id:$REDIS_PID"
+}
+for _ in $(seq 1 30); do redis_owned && break; kill -0 "$REDIS_PID" 2>/dev/null || break; sleep 0.2; done
+redis_owned || { echo "Redis fixture did not acquire its port"; exit 1; }
 createdb "$DB" || { echo "createdb failed"; exit 1; }
+DB_OWNED=1
 cp -R "$ROOT/application/config" "$WORK/config"
 # Only the disposable fixture trusts the loopback proxy used by the recorder test.
 printf '\n[ratelimit]\ntrusted_proxies = "127.0.0.1,::1"\n' >>"$WORK/config/routing.conf"
@@ -60,7 +66,6 @@ sed -i.bak "s#postgresql://[^\"]*#postgresql://$PGUSER:${PGPASSWORD:-}@$PGHOST:$
 sed -i.bak "s/^port = .*/port = $PORT/" "$WORK/config/application.conf"
 rm -f "$WORK/config/"*.bak
 
-for _ in $(seq 1 30); do rc ping >/dev/null 2>&1 && break; sleep 0.2; done
 ( cd "$WORK" && "$APP_BIN" migrate up >"$WORK/migrate.log" 2>&1 ) || { echo "migrate failed"; tail -5 "$WORK/migrate.log"; exit 1; }
 echo "[0] 占位密钥必须拒绝启动"
 ( cd "$WORK" && NETON_SECURITY__JWT__SECRETKEY="REPLACE_ME_SET_NETON_SECURITY__JWT__SECRETKEY" exec "$APP_BIN" >"$WORK/placeholder.log" 2>&1 ) & ph=$!
