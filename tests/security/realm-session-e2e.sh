@@ -147,6 +147,12 @@ r3=$(envelope POST /admin/system/auth/refresh-token "" "{\"refreshToken\":\"$A_R
 expect "窗口外重复使用 → 拒绝" "$(echo "$r3" | json "['data']['accessToken']")" ""
 expect "重放后整个会话作废（刚换出的 access 也失效）" "$(status GET /admin/system/user/profile/get "$N_ACC")" "401"
 
+if rotated_ref=$(printf '%s' "$UL" | python3 "$HERE/account-refresh-race.py" "$U" "$DB" "$WORK/logs/all.log" "$ACCOUNT_DEVICE"); then
+  U_REF=$rotated_ref
+  pass "账号并发只签一套；失败不改 Cookie；赢家身份与继任刷新有效"
+else
+  fail "账号并发刷新发布门槛"
+fi
 echo "[4] 退出只吊销当前会话"
 S1=$(admin_login admin admin123 | json "['data']['accessToken']")
 S2=$(admin_login admin admin123 | json "['data']['accessToken']")
