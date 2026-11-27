@@ -54,6 +54,8 @@ export NETON_REDIS__PORT="$REDIS_PORT"
 redis-server --port "$REDIS_PORT" --save "" --appendonly no >"$WORK/redis.log" 2>&1 & REDIS_PID=$!
 createdb "$DB" || { echo "createdb failed"; exit 1; }
 cp -R "$ROOT/application/config" "$WORK/config"
+# Only the disposable fixture trusts the loopback proxy used by the recorder test.
+printf '\n[ratelimit]\ntrusted_proxies = "127.0.0.1,::1"\n' >>"$WORK/config/routing.conf"
 sed -i.bak "s#postgresql://[^\"]*#postgresql://$PGUSER:${PGPASSWORD:-}@$PGHOST:$PGPORT/$DB#" "$WORK/config/database.conf" "$WORK/config/application.conf"
 sed -i.bak "s/^port = .*/port = $PORT/" "$WORK/config/application.conf"
 rm -f "$WORK/config/"*.bak
@@ -154,6 +156,11 @@ else
   fail "账号并发刷新发布门槛"
 fi
 echo "[4] 退出只吊销当前会话"
+if python3 "$HERE/account-session-revoke.py" "$U" "$DB" "$REDIS_PORT"; then
+  pass "会员精确注销、跨用户隔离、迟到记录与继任刷新"
+else
+  fail "会员精确注销验收"
+fi
 S1=$(admin_login admin admin123 | json "['data']['accessToken']")
 S2=$(admin_login admin admin123 | json "['data']['accessToken']")
 expect "退出接口" "$(status POST /admin/system/auth/logout "$S1")" "200"

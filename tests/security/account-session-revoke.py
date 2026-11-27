@@ -1,0 +1,134 @@
+"""Real HTTP session management; PostgreSQL only controls recorder write timing."""
+import json
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+base, db, redis_port = sys.argv[1:]
+psql = ["psql", "-XqAtw", "-v", "ON_ERROR_STOP=1", "-d", db]
+profile = "/app/member/user/get"
+sessions = "/app/account/sessions"
+late_ip = "192.0.2.99"
+
+
+def check(ok, message):
+    if not ok:
+        raise AssertionError(message)
+
+
+def http(path, access=None, body=None, expected=200, headers=None):
+    headers = {"Content-Type": "application/json", **(headers or {})}
+    if access:
+        headers["Authorization"] = "Bearer " + access
+    req = urllib.request.Request(base + path, headers=headers,
+                                 data=None if body is None else json.dumps(body).encode())
+    try:
+        response = urllib.request.urlopen(req, timeout=10)
+    except urllib.error.HTTPError as exc:
+        response = exc
+    with response:
+        check(response.status == expected, f"{path}: expected {expected}, got {response.status}")
+        payload = json.load(response)
+        if expected == 200:
+            check(payload["code"] == 0, f"{path}: application error")
+            return payload["data"]
+        check(not payload.get("data") and not response.headers.get_all("Set-Cookie"),
+              f"{path}: rejected response delivered data or changed Cookie")
+        return payload["code"]
+
+
+def login(mobile, ip):
+    device = str(uuid.uuid4())
+    headers = {"X-Forwarded-For": ip}
+    http("/app/auth/send-sms-code", body={"mobile": mobile, "scene": 1}, headers=headers)
+    code = subprocess.check_output(["redis-cli", "-p", redis_port, "--raw", "GET",
+                                    f"neton:vc:account:login:sms:{mobile}"], text=True).strip()
+    bundle = http("/app/auth/sms-login", body={"mobile": mobile, "smsCode": code,
+                  "device": {"deviceId": device, "platform": "ios"}}, headers=headers)
+    return bundle, device
+
+
+def page(bundle):
+    return http(sessions + "/page?pageSize=100", bundle["accessToken"])["list"]
+
+
+def current(bundle):
+    ids = {r["sessionId"] for r in page(bundle) if r["current"] and not r["revoked"]}
+    check(len(ids) == 1, "expected exactly one current session")
+    return ids.pop()
+
+
+def refresh(bundle, device, expected=200):
+    return http("/app/auth/refresh-token", body={"refreshToken": bundle["refreshToken"],
+                "deviceId": device}, expected=expected)
+
+
+def wait_for(predicate, message):
+    deadline = time.monotonic() + 8
+    while not predicate():
+        check(time.monotonic() < deadline, message)
+        time.sleep(0.04)
+
+
+def run():
+    a, da = login("+8613900099111", "192.0.2.1")
+    b, db_device = login("+8613900099111", "192.0.2.2")
+    c, dc = login("+8613900099112", "192.0.2.3")
+    sa, sb, sc = map(current, (a, b, c))
+    check(a["userId"] == b["userId"] != c["userId"] and len({sa, sb, sc}) == 3,
+          "invalid two-device / foreign-account fixture")
+    check(http(profile, a["accessToken"])["id"] == a["userId"], "A not active before revocation")
+    check(http(sessions + "/revoke", b["accessToken"], {"sessionId": sc})["revoked"] == 0,
+          "foreign session accepted")
+
+    # The isolated database and trigger disappear with the shell fixture. Only the
+    # tagged worker INSERT waits; the revocation UPDATE can commit independently.
+    subprocess.run(psql + ["-c", """
+        CREATE FUNCTION delay_tagged_access() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN PERFORM pg_advisory_xact_lock(43621); RETURN NEW; END $$;
+        CREATE TRIGGER delay_access BEFORE INSERT ON account_access_sessions FOR EACH ROW
+        WHEN (NEW.kind = 'access' AND NEW.user_agent = 'late-session-fixture')
+        EXECUTE FUNCTION delay_tagged_access();
+    """], check=True)
+    with subprocess.Popen(psql, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as barrier:
+        barrier.stdin.write("BEGIN; SET LOCAL idle_in_transaction_session_timeout='30s'; "
+                            "SELECT pg_advisory_xact_lock(43621); SELECT 'ready';\n")
+        barrier.stdin.flush()
+        try:
+            check(barrier.stdout.readline() == "\n" and barrier.stdout.readline().strip() == "ready",
+                  "failed to acquire recorder barrier")
+            http(profile, a["accessToken"], headers={"X-Forwarded-For": late_ip,
+                                                     "User-Agent": "late-session-fixture"})
+            wait_for(lambda: subprocess.check_output(psql + ["-c",
+                "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND objid=43621 "
+                "AND database=(SELECT oid FROM pg_database WHERE datname=current_database()) "
+                "AND NOT granted"], text=True).strip() == "1", "recorder never reached barrier")
+            check(http(sessions + "/revoke", b["accessToken"], {"sessionId": sa})["revoked"] == 1,
+                  "own session not revoked")
+        finally:
+            barrier.communicate("COMMIT;\n", timeout=5)
+
+    http(profile, a["accessToken"], expected=401)
+    check(refresh(a, da, expected=401) == 10010, "expected revoked refresh, not a generic failure")
+    for bundle, device, sid in [(b, db_device, sb), (c, dc, sc)]:
+        check(http(profile, bundle["accessToken"])["id"] == bundle["userId"], "survivor lost access")
+        renewed = refresh(bundle, device)
+        check(current(renewed) == sid and http(profile, renewed["accessToken"])["id"] == bundle["userId"],
+              "survivor did not retain session and identity after refresh")
+    def late_visible():
+        rows = page(b)
+        check(not any(r["sessionId"] == sc for r in rows), "foreign session visible")
+        late = [r for r in rows if r["sessionId"] == sa and r["ip"] == late_ip and r["kind"] == "access"]
+        if not late:
+            return False
+        check(all(r["revoked"] and not r["current"] for r in rows if r["sessionId"] == sa),
+              "late observation displayed as active")
+        return True
+    wait_for(late_visible, "late recorder observation missing from HTTP page")
+
+
+if __name__ == "__main__":
+    run()
