@@ -40,8 +40,8 @@ def http(path, access=None, body=None, expected=200, headers=None):
         return payload["code"]
 
 
-def login(mobile, ip):
-    device = str(uuid.uuid4())
+def login(mobile, ip, device=None):
+    device = device or str(uuid.uuid4())
     headers = {"X-Forwarded-For": ip}
     http("/app/auth/send-sms-code", body={"mobile": mobile, "scene": 1}, headers=headers)
     code = subprocess.check_output(["redis-cli", "-p", redis_port, "--raw", "GET",
@@ -130,5 +130,44 @@ def run():
     wait_for(late_visible, "late recorder observation missing from HTTP page")
 
 
+def batch_revoke():
+    owner = "+8613900099121"
+    a, da = login(owner, "192.0.2.11")
+    b, db_device = login(owner, "192.0.2.12")
+    keeper, dk = login(owner, "192.0.2.13")
+    foreign, df = login("+8613900099122", "192.0.2.14")
+    sa, sb, sk, sf = map(current, (a, b, keeper, foreign))
+    check(a["userId"] == b["userId"] == keeper["userId"] != foreign["userId"]
+          and len({sa, sb, sk, sf}) == 4, "invalid mixed-owner batch fixture")
+
+    body = {"sessionIds": [sa, sf, sb, sa, sf]}
+
+    def submit():
+        result = http(sessions + "/revoke-batch", keeper["accessToken"], body)
+        check(result["revoked"] == 2, "batch count is not the distinct owned target count")
+
+    def denied():
+        for bundle, device in [(a, da), (b, db_device)]:
+            http(profile, bundle["accessToken"], expected=401)
+            check(refresh(bundle, device, expected=401) == 10010, "selected refresh not revoked")
+
+    submit()
+    denied()
+    # A new login on the very same device is NOT a target of the original batch.
+    fresh, dn = login(owner, "192.0.2.11", da)
+    sn = current(fresh)
+    check(fresh["userId"] == keeper["userId"] and sn not in {sa, sb, sk, sf},
+          "relogin did not create a distinct session")
+    submit()
+    denied()
+    for bundle, device, sid in [(keeper, dk, sk), (fresh, dn, sn), (foreign, df, sf)]:
+        check(http(profile, bundle["accessToken"])["id"] == bundle["userId"],
+              "batch or retry revoked a non-target access token")
+        renewed = refresh(bundle, device)
+        check(current(renewed) == sid and http(profile, renewed["accessToken"])["id"] == bundle["userId"],
+              "non-target could not renew with the same identity and session")
+
+
 if __name__ == "__main__":
     run()
+    batch_revoke()

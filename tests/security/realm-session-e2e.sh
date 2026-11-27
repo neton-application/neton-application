@@ -157,9 +157,9 @@ else
 fi
 echo "[4] 退出只吊销当前会话"
 if python3 "$HERE/account-session-revoke.py" "$U" "$DB" "$REDIS_PORT"; then
-  pass "会员精确注销、跨用户隔离、迟到记录与继任刷新"
+  pass "会员单次/批量精确注销、去重、跨用户隔离、迟到记录与旧批次重试"
 else
-  fail "会员精确注销验收"
+  fail "会员单次/批量精确注销验收"
 fi
 S1=$(admin_login admin admin123 | json "['data']['accessToken']")
 S2=$(admin_login admin admin123 | json "['data']['accessToken']")
