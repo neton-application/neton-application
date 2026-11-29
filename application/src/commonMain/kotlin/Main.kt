@@ -12,6 +12,7 @@ import neton.http.client.HttpClientProvider
 import neton.http.client.create
 import neton.core.component.NetonContext
 import neton.core.component.NetonLifecycle
+import neton.core.interfaces.RequestEngine
 import neton.redis.redis
 import neton.routing.routing
 import neton.security.security
@@ -22,7 +23,14 @@ import neton.storage.storage
 // migrate / precheck / serve 三处共用 —— 不再手写 import + 三份列表。
 import neton.application.generated.GeneratedApplicationModules
 
-fun main(args: Array<String>) {
+fun main(args: Array<String>) = runApplication(args)
+
+internal fun runApplication(
+    args: Array<String>,
+    extraComponents: Neton.LaunchBuilder.() -> Unit = {},
+    extraRoutes: RequestEngine.() -> Unit = {},
+    extraStart: suspend (NetonContext) -> Unit = {},
+) {
     // ====== Migrate 子命令路径 ======
     // `./application.kexe migrate <status|up|verify>` — 只跑 migration engine,
     // 不启动 HTTP / scheduler / WebSocket / controllers / seed。SPEC §五。
@@ -57,10 +65,12 @@ fun main(args: Array<String>) {
         // 需要按运行时配置建客户端的地方（受控客户端、AI 网关的渠道客户端）通过这个 provider 建，模块自己不带引擎。
         bind(HttpClientProvider::class, HttpClientProvider { HttpClient.create(it) })
         onStart {
-            get(NetonContext::class).lifecycle.register("outbound-http-client", object : NetonLifecycle {
+            val context = get(NetonContext::class)
+            context.lifecycle.register("outbound-http-client", object : NetonLifecycle {
                 override suspend fun start() = Unit
                 override suspend fun stop() = outboundHttp.close()
             })
+            extraStart(context)
         }
 
         // CORS via DSL —— neton 的 TomlParser 不支持 array 语法，application.conf
@@ -108,7 +118,8 @@ fun main(args: Array<String>) {
 
         // routing { } 已内置限流能力（Redis 优先，无 Redis 降级本地内存）
         // @RateLimit 注解标注的接口将自动生效
-        routing { }
+        routing(extraRoutes)
+        extraComponents()
 
         // 业务模块 + 应用自身的 @Controller（如 HomeController）；后者由 KSP 生成的
         // GeneratedInitializer 注册，必须显式传入，框架不再隐式调用它。

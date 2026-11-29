@@ -8,11 +8,18 @@ repositories {
     mavenCentral()
 }
 
+val websocketAuthAcceptance = providers.gradleProperty("neton.websocketAuthAcceptance").map(String::toBooleanStrict).orElse(false)
+
 kotlin {
     listOf(macosArm64(), linuxX64(), linuxArm64(), mingwX64()).forEach { target ->
         target.binaries {
             executable {
                 entryPoint = "main"
+            }
+            if (websocketAuthAcceptance.get()) {
+                executable("websocketAuthAcceptance", listOf(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.DEBUG)) {
+                    entryPoint = "fixture.main"
+                }
             }
         }
         val coreInterop = rootProject.file("../neton/neton-core/build/nativeInterop/${target.name}").absolutePath
@@ -30,6 +37,7 @@ kotlin {
             }
         }
         commonMain {
+            if (websocketAuthAcceptance.get()) kotlin.srcDir("src/websocketAuthAcceptance/kotlin")
             dependencies {
                 // 核心模块
                 implementation(project(":module-system"))
@@ -56,6 +64,7 @@ kotlin {
                 implementation("com.netonstream:neton-cache")
                 implementation("com.netonstream:neton-storage")
                 implementation("com.netonstream:neton-jobs")
+                if (websocketAuthAcceptance.get()) implementation("com.netonstream:neton-websocket")
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.kotlinx.coroutines.core)
             }
@@ -110,7 +119,7 @@ tasks.matching { it.name.matches(Regex("kspKotlin(MacosArm64|LinuxX64|LinuxArm64
     dependsOn(kspHostTask)
 }
 
-tasks.matching { it.name.startsWith("linkDebugExecutable") }.configureEach {
+tasks.matching { it.name.startsWith("linkDebugExecutable") || it.name.startsWith("linkWebsocketAuthAcceptanceDebugExecutable") }.configureEach {
     val targetName = when {
         name.contains("MacosArm64") -> "MacosArm64"
         name.contains("LinuxX64") -> "LinuxX64"

@@ -7,6 +7,8 @@
 # 用法：tests/security/realm-session-e2e.sh
 #   APP_BIN   应用二进制，默认 application/build/bin/macosArm64/debugExecutable/application.kexe
 #   PGHOST/PGPORT/PGUSER/PGPASSWORD  PostgreSQL 连接（默认本机）
+#   NETON_WS_AUTH_ACCEPTANCE=1  单独运行 WebSocket 验收，APP_BIN 须指向 websocketAuthAcceptance.kexe
+#   WS_AUTH_PYTHON  带有 websockets Python 包的解释器（默认 python3）
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -49,6 +51,9 @@ export NETON_ENV=test
 export NETON_SECURITY__VERIFICATION__SIMULATE=true
 export NETON_SECURITY__VERIFICATION__RESEND_COOLDOWN_SECONDS=0
 export NETON_REDIS__PORT="$REDIS_PORT"
+if [ "${NETON_WS_AUTH_ACCEPTANCE:-0}" = 1 ]; then
+  export NETON_SECURITY__SESSION__IDLE_SECONDS=45
+fi
 
 # ── 环境 ──
 redis-server --bind 127.0.0.1 --port "$REDIS_PORT" --save "" --appendonly no >"$WORK/redis.log" 2>&1 & REDIS_PID=$!
@@ -98,6 +103,22 @@ q "UPDATE account_users SET id = 1 WHERE mobile = '$MOBILE'" >/dev/null
 UL=$(account_login "$MOBILE"); U_ACC=$(echo "$UL" | json "['data']['accessToken']"); U_REF=$(echo "$UL" | json "['data']['refreshToken']")
 AL=$(admin_login admin admin123); A_ACC=$(echo "$AL" | json "['data']['accessToken']"); A_REF=$(echo "$AL" | json "['data']['refreshToken']")
 [ -n "$U_ACC" ] && [ -n "$A_ACC" ] || { echo "login failed: admin=$AL account=$UL"; exit 1; }
+if [ "${NETON_WS_AUTH_ACCEPTANCE:-0}" = 1 ]; then
+  # Isolated mode uses its own disposable database and rate-limit budget.
+  ws_admin_one=$(admin_login admin admin123)
+  ws_admin_two=$(admin_login admin admin123)
+  ws_account_one=$(account_login "$MOBILE")
+  ws_account_two=$(account_login "$MOBILE")
+  if printf '%s\n' "$ws_admin_one" "$ws_admin_two" "$ws_account_one" "$ws_account_two" |
+      "${WS_AUTH_PYTHON:-python3}" "$HERE/websocket-session.py" "$U" "$ACCOUNT_DEVICE" "$REDIS_PORT"; then
+    pass "WebSocket 真实升级、固定凭据期限、HTTP 刷新及注销"
+    [ "$FAIL" = 0 ]
+    exit $?
+  else
+    echo "WebSocket session fixture failed"
+    exit 1
+  fi
+fi
 expect "账号 id 与管理员 id 相同（复现条件）" "$(echo "$UL" | json "['data']['userId']")" "1"
 
 m1=$(admin_login nobody_here wrongPassw0rd | json "['message']"); m2=$(admin_login admin wrongPassw0rd | json "['message']")
