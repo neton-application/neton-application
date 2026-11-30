@@ -1,12 +1,12 @@
 # 由 scripts/ci/update-dependency-lock.sh 生成，勿手改。格式：<仓库> <路径> <提交号>
-netonframework/neton                                 Neton/neton                                          3bb0867f0af73df046741bce3cafe025850f0e5e
+netonframework/neton                                 Neton/neton                                          3091dabe70ee2d2b4a2101303f7843131e7da1f7
 netonframework/io                                    Neton/io                                             550f6a9698a95d6398d0823617bdac43ea395e6c
 netonframework/http                                  Neton/http                                           da921304193fe99b552e1ab3386c4217cb59367a
 netonframework/tls                                   Neton/tls                                            fe1689a26f3827459dc424dae65a9da4c3dab9da
 netonframework/websocket                             Neton/websocket                                      f124a2008f7845613733faf00fb85d754dddc7e2
 netonframework/geolite4k                             Neton/geolite4k                                      2025129caa08f6b27fdf02c36713d6dbfaa74c2f
 neton-application/neton-application-contract         Neton/neton-application-contract                     ef1c93abcbe0756f15fba64e381cd352df545d22
-neton-application/neton-application-module-system    Neton/neton-application-module-system                db27ceb08606d95a5a5709ab7c731291570fa2f4
+neton-application/neton-application-module-system    Neton/neton-application-module-system                8e67b7109a087b7d1d93db8ae48ad1ebe61434ba
 neton-application/neton-application-module-infra     Neton/neton-application-module-infra                 0e6ce33255ad477d2a9b95934441b8ca3536b1ce
 neton-application/neton-application-module-account   Neton/neton-application-module-account               5bc1bbfc4962eec4b1e50e2df45bc85ba89c83aa
 neton-application/neton-application-module-member    Neton/neton-application-module-member                fbdadb7cbb4853bdc5feea1958774714c4eb6caa
