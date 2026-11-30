@@ -13,6 +13,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 APP_BIN="${APP_BIN:-$ROOT/application/build/bin/macosArm64/debugExecutable/application.kexe}"
+PYTHON="${NETON_E2E_PYTHON:-python3}"
 PGUSER="${PGUSER:-$(whoami)}"; PGHOST="${PGHOST:-localhost}"; PGPORT="${PGPORT:-5432}"
 export PGUSER PGHOST PGPORT
 DB="realm_e2e_$$"
@@ -35,7 +36,7 @@ fail() { echo "  ❌ $1"; FAIL=$((FAIL+1)); }
 expect() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got $2, want $3)"; fi; }
 q() { psql -d "$DB" -tAc "$1"; }
 rc() { redis-cli -p "$REDIS_PORT" "$@"; }
-json() { python3 -c "import sys,json;d=json.load(sys.stdin);print(eval('d'+sys.argv[1]))" "$1" 2>/dev/null; }
+json() { "$PYTHON" -c "import sys,json;d=json.load(sys.stdin);print(eval('d'+sys.argv[1]))" "$1" 2>/dev/null; }
 # status <method> <path> [token] [body] → HTTP 状态码
 status() {
   curl -s -o /dev/null -w "%{http_code}" -X "$1" "$U$2" -H "$CT" ${3:+-H "Authorization: Bearer $3"} ${4:+-d "$4"}
@@ -58,7 +59,15 @@ fi
 # ── 环境 ──
 redis-server --bind 127.0.0.1 --port "$REDIS_PORT" --save "" --appendonly no >"$WORK/redis.log" 2>&1 & REDIS_PID=$!
 redis_owned() {
-  kill -0 "$REDIS_PID" 2>/dev/null && rc --raw INFO server 2>/dev/null | tr -d '\r' | grep -Fxq "process_id:$REDIS_PID"
+  local actual winpid
+  kill -0 "$REDIS_PID" 2>/dev/null || return 1
+  actual=$(rc --raw INFO server 2>/dev/null | tr -d '\r' | sed -n 's/^process_id://p')
+  [ "$actual" = "$REDIS_PID" ] && return 0
+  if [[ "${RUNNER_OS:-}" == Windows ]]; then
+    winpid=$(ps -W | awk -v pid="$REDIS_PID" '$1 == pid { print $4; exit }')
+    [ -n "$winpid" ] && [ "$actual" = "$winpid" ] && return 0
+  fi
+  return 1
 }
 for _ in $(seq 1 30); do redis_owned && break; kill -0 "$REDIS_PID" 2>/dev/null || break; sleep 0.2; done
 redis_owned || { echo "Redis fixture did not acquire its port"; exit 1; }
@@ -89,7 +98,7 @@ admin_login() {
   envelope POST /admin/system/auth/login "" "{\"username\":\"$1\",\"password\":\"$2\"}"
 }
 # The account module only accepts a client-generated lowercase UUID v4 device id; one per "install".
-ACCOUNT_DEVICE=$(python3 -c 'import uuid; print(uuid.uuid4())')
+ACCOUNT_DEVICE=$("$PYTHON" -c 'import uuid; print(uuid.uuid4())')
 DEVICE_JSON="{\"deviceId\":\"$ACCOUNT_DEVICE\",\"platform\":\"ios\"}"
 account_login() {
   local mobile=$1
@@ -102,7 +111,7 @@ account_login "$MOBILE" >/dev/null
 q "UPDATE account_users SET id = 1 WHERE mobile = '$MOBILE'" >/dev/null
 UL=$(account_login "$MOBILE"); U_ACC=$(echo "$UL" | json "['data']['accessToken']"); U_REF=$(echo "$UL" | json "['data']['refreshToken']")
 AL=$(admin_login admin admin123); A_ACC=$(echo "$AL" | json "['data']['accessToken']"); A_REF=$(echo "$AL" | json "['data']['refreshToken']")
-[ -n "$U_ACC" ] && [ -n "$A_ACC" ] || { echo "login failed: admin=$AL account=$UL"; exit 1; }
+[ -n "$U_ACC" ] && [ -n "$A_ACC" ] || { echo "fixture login failed"; exit 1; }
 if [ "${NETON_WS_AUTH_ACCEPTANCE:-0}" = 1 ]; then
   # Isolated mode uses its own disposable database and rate-limit budget.
   ws_admin_one=$(admin_login admin admin123)
@@ -110,7 +119,7 @@ if [ "${NETON_WS_AUTH_ACCEPTANCE:-0}" = 1 ]; then
   ws_account_one=$(account_login "$MOBILE")
   ws_account_two=$(account_login "$MOBILE")
   if printf '%s\n' "$ws_admin_one" "$ws_admin_two" "$ws_account_one" "$ws_account_two" |
-      "${WS_AUTH_PYTHON:-python3}" "$HERE/websocket-session.py" "$U" "$ACCOUNT_DEVICE" "$REDIS_PORT"; then
+      "${WS_AUTH_PYTHON:-$PYTHON}" "$HERE/websocket-session.py" "$U" "$ACCOUNT_DEVICE" "$REDIS_PORT"; then
     pass "WebSocket 真实升级、固定凭据期限、HTTP 刷新及注销"
     [ "$FAIL" = 0 ]
     exit $?

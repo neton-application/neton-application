@@ -15,10 +15,16 @@ while read -r repo path; do
   dir="$workspace/$path"
   [ -d "$dir/.git" ] || { echo "missing checkout: $dir" >&2; exit 1; }
   branch="$(git -C "$dir" rev-parse --abbrev-ref HEAD)"
-  git -C "$dir" fetch -q origin "$branch"
-  sha="$(git -C "$dir" rev-parse "origin/$branch")"
-  ahead="$(git -C "$dir" rev-list --count "origin/$branch..HEAD")"
-  if [ "$ahead" != "0" ]; then echo "warning: $path is $ahead commit(s) ahead of origin/$branch; CI will build origin/$branch" >&2; warn=1; fi
+  ref="refs/heads/$branch"
+  # A CI validation branch can pin a published framework candidate before it lands on main.
+  if [[ "$path" == Neton/neton && -n "${NETON_FRAMEWORK_LOCK_REF:-}" ]]; then
+    ref="$NETON_FRAMEWORK_LOCK_REF"
+    [[ "$ref" == refs/heads/ci/* ]] || { echo "Framework override must be a remote CI branch" >&2; exit 1; }
+  fi
+  git -C "$dir" fetch -q origin "$ref"
+  sha="$(git -C "$dir" rev-parse FETCH_HEAD)"
+  ahead="$(git -C "$dir" rev-list --count "$sha..HEAD")"
+  if [ "$ahead" != "0" ]; then echo "warning: $path is $ahead commit(s) ahead of origin/$ref; CI will build origin/$ref" >&2; warn=1; fi
   printf '%-52s %-52s %s\n' "$repo" "$path" "$sha" >> "$tmp"
 done < "$here/dependencies.lock.template"
 mv "$tmp" "$out"

@@ -1,0 +1,97 @@
+name: WebSocket session authority acceptance
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main, 'ci/**']
+
+permissions:
+  contents: read
+
+jobs:
+  websocket-authority:
+    name: Real HTTP and WebSocket (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: linuxX64, suffix: kexe }
+          - { os: windows-2022, target: mingwX64, suffix: exe }
+    defaults:
+      run:
+        working-directory: Neton/neton-application
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: Neton/neton-application
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Checkout exact public acceptance dependencies
+        shell: bash
+        run: scripts/ci/checkout-dependencies.sh "$(cd ../.. && pwd)" websocket-acceptance
+      - name: Start Ubuntu PostgreSQL
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql redis-server
+          sudo systemctl start postgresql
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "ALTER ROLE postgres PASSWORD 'root'"
+      - name: Start Windows PostgreSQL and provision the pinned Redis port
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Service -Name 'postgresql*'
+          Add-Content $env:GITHUB_PATH $env:PGBIN
+          $zip = Join-Path $env:RUNNER_TEMP redis-windows.zip
+          $root = Join-Path $env:RUNNER_TEMP redis-windows
+          Invoke-WebRequest 'https://github.com/redis-windows/redis-windows/releases/download/7.4.11/Redis-7.4.11-Windows-x64-msys2.zip' -OutFile $zip
+          $sha = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          if ($sha -ne 'ec629971d76756dd040204297f1a92f43848e7a5f4862d39426beeafcca2a2a9') {
+            throw "Unexpected Redis archive digest"
+          }
+          Expand-Archive $zip $root
+          $redis = @(Get-ChildItem $root -Recurse -Filter redis-server.exe)
+          if ($redis.Count -ne 1) { throw "Unexpected Redis archive layout" }
+          Add-Content $env:GITHUB_PATH $redis[0].Directory.FullName
+      - name: Link native acceptance executable
+        shell: bash
+        run: |
+          wrapper=./gradlew
+          if [[ "$RUNNER_OS" == Windows ]]; then wrapper=./gradlew.bat; fi
+          "$wrapper" --no-daemon --max-workers=2 -Pnetonstream.local=false \
+            -Pneton.publicWebSocketAcceptance=true -Pneton.websocketAuthAcceptance=true \
+            ":application:linkWebsocketAuthAcceptanceDebugExecutable${TARGET^}"
+        env:
+          TARGET: ${{ matrix.target }}
+      - name: Verify idle renewal, revocation and refresh against real services
+        shell: bash
+        env:
+          APP_BIN: ${{ github.workspace }}/Neton/neton-application/application/build/bin/${{ matrix.target }}/websocketAuthAcceptanceDebugExecutable/websocketAuthAcceptance.${{ matrix.suffix }}
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: root
+          NETON_WS_AUTH_ACCEPTANCE: '1'
+          NETON_E2E_PYTHON: python
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then APP_BIN="$(cygpath -u "$APP_BIN")"; export APP_BIN; fi
+          python -m pip install --disable-pip-version-check websockets==14.1
+          test -f "$APP_BIN"
+          psql -Atq -v ON_ERROR_STOP=1 -d postgres -c 'SELECT 1'
+          for probe in touch touch-reversed check; do
+            NETON_WS_AUTH_PROBE="$probe" bash tests/security/realm-session-e2e.sh | tee "$probe.log"
+            grep -Fxq WS_AUTH_HTTP_INTEGRATION_OK "$probe.log"
+          done
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: websocket-auth-${{ matrix.target }}-${{ github.sha }}
+          path: Neton/neton-application/*.log

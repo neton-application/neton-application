@@ -8,6 +8,7 @@ netonframework/http                               Neton/http
 netonframework/tls                                Neton/tls
 netonframework/websocket                          Neton/websocket
 netonframework/geolite4k                          Neton/geolite4k
+neton-application/neton-application-contract       Neton/neton-application-contract
 neton-application/neton-application-module-system    Neton/neton-application-module-system
 neton-application/neton-application-module-infra     Neton/neton-application-module-infra
 neton-application/neton-application-module-account   Neton/neton-application-module-account

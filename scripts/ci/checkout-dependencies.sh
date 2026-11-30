@@ -5,8 +5,13 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 workspace="${1:?usage: checkout-dependencies.sh <workspace-root>}"
 token="${NETON_CI_TOKEN:-}"
+profile="${2:-full}"
+case "$profile" in full|websocket-acceptance) ;; *) echo "Unknown checkout profile: $profile" >&2; exit 2;; esac
 while read -r repo path sha; do
   [[ -z "${repo:-}" || "$repo" == \#* ]] && continue
+  if [[ "$profile" == websocket-acceptance ]]; then
+    case "$path" in Neton/neton-application-module-cs|privchat/privchat-service-client) continue;; esac
+  fi
   url="https://github.com/$repo.git"
   [ -n "$token" ] && url="https://x-access-token:${token}@github.com/$repo.git"
   dest="$workspace/$path"

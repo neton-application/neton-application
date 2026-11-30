@@ -9,6 +9,8 @@ repositories {
 }
 
 val websocketAuthAcceptance = providers.gradleProperty("neton.websocketAuthAcceptance").map(String::toBooleanStrict).orElse(false)
+val publicWebSocketAcceptance = providers.gradleProperty("neton.publicWebSocketAcceptance").map(String::toBooleanStrict).orElse(false)
+require(!publicWebSocketAcceptance.get() || websocketAuthAcceptance.get()) { "Public profile is only for WebSocket acceptance" }
 
 kotlin {
     listOf(macosArm64(), linuxX64(), linuxArm64(), mingwX64()).forEach { target ->
@@ -50,7 +52,7 @@ kotlin {
                 implementation(project(":module-member"))
                 implementation(project(":module-payment"))
                 implementation(project(":module-platform"))
-                implementation(project(":module-cs"))
+                if (!publicWebSocketAcceptance.get()) implementation(project(":module-cs"))
 
                 // 框架依赖
                 implementation("com.netonstream:neton-core")
@@ -85,7 +87,7 @@ dependencies {
 // 子命令 / startup precheck / serve modules(...) 三处共用，不再手写模块列表。
 // 顺序 = 声明顺序（Neton.run 内部仍按 dependsOn 拓扑排序兜底）。
 ksp {
-    arg("neton.modules", "system,infra,account,member,payment,platform,cs")
+    arg("neton.modules", if (publicWebSocketAcceptance.get()) "system,infra,account,member,payment,platform" else "system,infra,account,member,payment,platform,cs")
 }
 
 // KSP 只在一个「生成主机」目标上跑，产物给所有目标共用（生成的是平台无关代码）：

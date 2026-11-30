@@ -15,7 +15,8 @@ includeBuild("../geolite4k")
 includeBuild("../neton-application-contract")
 
 // module-cs 经它访问 PrivChat service API（独立库，非 application module）
-includeBuild("../../privchat/privchat-service-client")
+val publicWebSocketAcceptance = providers.gradleProperty("neton.publicWebSocketAcceptance").orNull == "true"
+if (!publicWebSocketAcceptance) includeBuild("../../privchat/privchat-service-client")
 
 // Canonical sibling repositories are assembled as source subprojects here.
 // Each repository keeps its own settings.gradle.kts and remains independently buildable.
@@ -32,8 +33,10 @@ include(":module-payment")
 project(":module-payment").projectDir = file("../neton-application-module-payment")
 include(":module-platform")
 project(":module-platform").projectDir = file("../neton-application-module-platform")
-include(":module-cs")
-project(":module-cs").projectDir = file("../neton-application-module-cs")
+if (!publicWebSocketAcceptance) {
+    include(":module-cs")
+    project(":module-cs").projectDir = file("../neton-application-module-cs")
+}
 
 // 应用入口
 include(":application")
