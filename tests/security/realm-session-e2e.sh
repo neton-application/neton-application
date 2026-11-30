@@ -100,7 +100,22 @@ else
 fi
 
 ( cd "$WORK" && exec "$APP_BIN" >"$WORK/app.log" 2>&1 ) & APP_PID=$!
-for _ in $(seq 1 60); do curl -s -o /dev/null "$U/admin/system/site/public" && break; sleep 0.5; done
+ready=0
+for _ in $(seq 1 60); do
+  if [ "$(curl --connect-timeout 1 --max-time 2 -s -o /dev/null -w '%{http_code}' "$U/admin/system/site/public")" = 200 ]; then
+    ready=1
+    break
+  fi
+  kill -0 "$APP_PID" 2>/dev/null || break
+  sleep 0.5
+done
+if [ "$ready" != 1 ]; then
+  echo "Application startup did not reach the HTTP readiness endpoint"
+  # This isolated test has not sent any login or credential-bearing requests yet.
+  tail -30 "$WORK/app.log"
+  exit 1
+fi
+echo '[fixture] Application HTTP endpoint ready'
 
 # ── 登录：管理员 id=1；账号注册后把 id 改成 1，再重新登录 ──
 admin_login() {
@@ -120,7 +135,8 @@ account_login "$MOBILE" >/dev/null
 q "UPDATE account_users SET id = 1 WHERE mobile = '$MOBILE'" >/dev/null
 UL=$(account_login "$MOBILE"); U_ACC=$(echo "$UL" | json "['data']['accessToken']"); U_REF=$(echo "$UL" | json "['data']['refreshToken']")
 AL=$(admin_login admin admin123); A_ACC=$(echo "$AL" | json "['data']['accessToken']"); A_REF=$(echo "$AL" | json "['data']['refreshToken']")
-[ -n "$U_ACC" ] && [ -n "$A_ACC" ] || { echo "fixture login failed"; exit 1; }
+[ -n "$U_ACC" ] || { echo "fixture member login failed"; exit 1; }
+[ -n "$A_ACC" ] || { echo "fixture administrator login failed"; exit 1; }
 if [ "${NETON_WS_AUTH_ACCEPTANCE:-0}" = 1 ]; then
   # Isolated mode uses its own disposable database and rate-limit budget.
   ws_admin_one=$(admin_login admin admin123)
