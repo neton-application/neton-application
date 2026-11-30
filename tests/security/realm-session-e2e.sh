@@ -112,7 +112,8 @@ done
 if [ "$ready" != 1 ]; then
   echo "Application startup did not reach the HTTP readiness endpoint"
   # This isolated test has not sent any login or credential-bearing requests yet.
-  tail -30 "$WORK/app.log"
+  grep -m 1 -A 15 -E '^(Uncaught Kotlin exception:|Exception in thread)' "$WORK/app.log" ||
+    tail -30 "$WORK/app.log"
   exit 1
 fi
 echo '[fixture] Application HTTP endpoint ready'
