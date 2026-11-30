@@ -58,20 +58,22 @@ fi
 
 # ── 环境 ──
 echo '[fixture] Starting Redis'
-redis-server --bind 127.0.0.1 --port "$REDIS_PORT" --save "" --appendonly no >"$WORK/redis.log" 2>&1 & REDIS_PID=$!
 redis_owned() {
-  local actual winpid
-  kill -0 "$REDIS_PID" 2>/dev/null || return 1
+  local actual
   actual=$(rc --raw INFO server 2>/dev/null | tr -d '\r' | sed -n 's/^process_id://p')
-  [ "$actual" = "$REDIS_PID" ] && return 0
-  if [[ "${RUNNER_OS:-}" == Windows ]]; then
-    winpid=$(ps -W | awk -v pid="$REDIS_PID" '$1 == pid { print $4; exit }')
-    [ -n "$winpid" ] && [ "$actual" = "$winpid" ] && return 0
-  fi
-  return 1
+  [ "$actual" = "$1" ]
 }
-for _ in $(seq 1 30); do redis_owned && break; kill -0 "$REDIS_PID" 2>/dev/null || break; sleep 0.2; done
-redis_owned || { echo "Redis fixture did not acquire its port"; exit 1; }
+if [ -n "${NETON_E2E_REDIS_NATIVE_PID:-}" ]; then
+  # The native supervisor owns this Windows process and will always reap it.
+  redis_owned "$NETON_E2E_REDIS_NATIVE_PID" || { echo "Unexpected Redis fixture process"; exit 1; }
+else
+  redis-server --bind 127.0.0.1 --port "$REDIS_PORT" --save "" --appendonly no >"$WORK/redis.log" 2>&1 & REDIS_PID=$!
+  for _ in $(seq 1 30); do redis_owned "$REDIS_PID" && break; kill -0 "$REDIS_PID" 2>/dev/null || break; sleep 0.2; done
+  kill -0 "$REDIS_PID" 2>/dev/null && redis_owned "$REDIS_PID" || {
+    echo "Redis fixture did not acquire its port"
+    exit 1
+  }
+fi
 echo '[fixture] Creating PostgreSQL database'
 createdb "$DB" || { echo "createdb failed"; exit 1; }
 DB_OWNED=1

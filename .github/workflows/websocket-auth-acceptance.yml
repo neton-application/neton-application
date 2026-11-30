@@ -94,7 +94,12 @@ jobs:
           psql -Atq -v ON_ERROR_STOP=1 -d postgres -c 'SELECT 1'
           for probe in touch touch-reversed check; do
             echo "Starting real interface probe: $probe"
-            NETON_WS_AUTH_PROBE="$probe" bash tests/security/realm-session-e2e.sh | tee "$probe.log"
+            fixture=(bash tests/security/realm-session-e2e.sh)
+            if [[ "$RUNNER_OS" == Windows ]]; then
+              fixture=(python tests/security/windows-redis-fixture.py
+                "$(cygpath -w "$(command -v bash)")" tests/security/realm-session-e2e.sh)
+            fi
+            NETON_WS_AUTH_PROBE="$probe" "${fixture[@]}" | tee "$probe.log"
             tr -d '\r' < "$probe.log" | grep -Fx WS_AUTH_HTTP_INTEGRATION_OK
           done
       - uses: actions/upload-artifact@v7.0.2
