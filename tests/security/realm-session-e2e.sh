@@ -57,6 +57,7 @@ if [ "${NETON_WS_AUTH_ACCEPTANCE:-0}" = 1 ]; then
 fi
 
 # ── 环境 ──
+echo '[fixture] Starting Redis'
 redis-server --bind 127.0.0.1 --port "$REDIS_PORT" --save "" --appendonly no >"$WORK/redis.log" 2>&1 & REDIS_PID=$!
 redis_owned() {
   local actual winpid
@@ -71,6 +72,7 @@ redis_owned() {
 }
 for _ in $(seq 1 30); do redis_owned && break; kill -0 "$REDIS_PID" 2>/dev/null || break; sleep 0.2; done
 redis_owned || { echo "Redis fixture did not acquire its port"; exit 1; }
+echo '[fixture] Creating PostgreSQL database'
 createdb "$DB" || { echo "createdb failed"; exit 1; }
 DB_OWNED=1
 cp -R "$ROOT/application/config" "$WORK/config"
@@ -80,6 +82,7 @@ sed -i.bak "s#postgresql://[^\"]*#postgresql://$PGUSER:${PGPASSWORD:-}@$PGHOST:$
 sed -i.bak "s/^port = .*/port = $PORT/" "$WORK/config/application.conf"
 rm -f "$WORK/config/"*.bak
 
+echo '[fixture] Migrating application database'
 ( cd "$WORK" && "$APP_BIN" migrate up >"$WORK/migrate.log" 2>&1 ) || { echo "migrate failed"; tail -5 "$WORK/migrate.log"; exit 1; }
 echo "[0] 占位密钥必须拒绝启动"
 ( cd "$WORK" && NETON_SECURITY__JWT__SECRETKEY="REPLACE_ME_SET_NETON_SECURITY__JWT__SECRETKEY" exec "$APP_BIN" >"$WORK/placeholder.log" 2>&1 ) & ph=$!

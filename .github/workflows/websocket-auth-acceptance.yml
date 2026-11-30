@@ -76,20 +76,24 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
       - name: Verify idle renewal, revocation and refresh against real services
+        timeout-minutes: 5
         shell: bash
         env:
           APP_BIN: ${{ github.workspace }}/Neton/neton-application/application/build/bin/${{ matrix.target }}/websocketAuthAcceptanceDebugExecutable/websocketAuthAcceptance.${{ matrix.suffix }}
           PGHOST: 127.0.0.1
           PGUSER: postgres
           PGPASSWORD: root
+          PGCONNECT_TIMEOUT: '5'
           NETON_WS_AUTH_ACCEPTANCE: '1'
           NETON_E2E_PYTHON: python
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then APP_BIN="$(cygpath -u "$APP_BIN")"; export APP_BIN; fi
           python -m pip install --disable-pip-version-check websockets==14.1
           test -f "$APP_BIN"
+          echo 'Checking PostgreSQL connectivity'
           psql -Atq -v ON_ERROR_STOP=1 -d postgres -c 'SELECT 1'
           for probe in touch touch-reversed check; do
+            echo "Starting real interface probe: $probe"
             NETON_WS_AUTH_PROBE="$probe" bash tests/security/realm-session-e2e.sh | tee "$probe.log"
             tr -d '\r' < "$probe.log" | grep -Fx WS_AUTH_HTTP_INTEGRATION_OK
           done
