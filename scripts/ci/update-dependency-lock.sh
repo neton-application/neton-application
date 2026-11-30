@@ -21,6 +21,14 @@ while read -r repo path; do
     ref="$NETON_FRAMEWORK_LOCK_REF"
     [[ "$ref" == refs/heads/ci/* ]] || { echo "Framework override must be a remote CI branch" >&2; exit 1; }
   fi
+  if [[ -n "${NETON_ACCEPTANCE_LOCK_REF:-}" ]]; then
+    case "$path" in
+      Neton/neton-application-module-system|Neton/neton-application-module-infra|Neton/neton-application-module-account|Neton/neton-application-module-member|Neton/neton-application-module-payment|Neton/neton-application-module-platform)
+        ref="$NETON_ACCEPTANCE_LOCK_REF"
+        [[ "$ref" == refs/heads/ci/* ]] || { echo "Acceptance override must be a remote CI branch" >&2; exit 1; }
+        ;;
+    esac
+  fi
   git -C "$dir" fetch -q origin "$ref"
   sha="$(git -C "$dir" rev-parse FETCH_HEAD)"
   ahead="$(git -C "$dir" rev-list --count "$sha..HEAD")"
