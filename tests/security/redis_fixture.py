@@ -50,7 +50,7 @@ def run(command):
         config.write_text(f'bind 127.0.0.1\nport {port}\nsave ""\nappendonly no\n', encoding="ascii")
         log = root / "redis.log"
         with log.open("wb") as output:
-            redis = subprocess.Popen(["redis-server", config.as_posix()], cwd=root,
+            redis = subprocess.Popen(["redis-server", config.name], cwd=root,
                                      stdout=output, stderr=subprocess.STDOUT)
             try:
                 for _ in range(30):
