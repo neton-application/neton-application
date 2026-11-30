@@ -6,11 +6,11 @@ netonframework/tls                                   Neton/tls                  
 netonframework/websocket                             Neton/websocket                                      f124a2008f7845613733faf00fb85d754dddc7e2
 netonframework/geolite4k                             Neton/geolite4k                                      2025129caa08f6b27fdf02c36713d6dbfaa74c2f
 neton-application/neton-application-contract         Neton/neton-application-contract                     ef1c93abcbe0756f15fba64e381cd352df545d22
-neton-application/neton-application-module-system    Neton/neton-application-module-system                bd1d8b44bfb0c37cfdfb5e2e706ab7d5155a97f1
-neton-application/neton-application-module-infra     Neton/neton-application-module-infra                 2fae345564f599f7a232deb274debeec86f42ee4
-neton-application/neton-application-module-account   Neton/neton-application-module-account               d1b5a2a2afdfa8f70346488e565ae3c248e08754
-neton-application/neton-application-module-member    Neton/neton-application-module-member                d1fe46f9512277f9d9c70464e808ce20e82c0945
-neton-application/neton-application-module-payment   Neton/neton-application-module-payment               33f6d6e562719f4de1e85be9475ce3612dd8f54d
-neton-application/neton-application-module-platform  Neton/neton-application-module-platform              150248f1e532d2858af8b90bab89069ca4d3b8ef
+neton-application/neton-application-module-system    Neton/neton-application-module-system                db27ceb08606d95a5a5709ab7c731291570fa2f4
+neton-application/neton-application-module-infra     Neton/neton-application-module-infra                 0e6ce33255ad477d2a9b95934441b8ca3536b1ce
+neton-application/neton-application-module-account   Neton/neton-application-module-account               5bc1bbfc4962eec4b1e50e2df45bc85ba89c83aa
+neton-application/neton-application-module-member    Neton/neton-application-module-member                fbdadb7cbb4853bdc5feea1958774714c4eb6caa
+neton-application/neton-application-module-payment   Neton/neton-application-module-payment               930cedd7b0b5694c6cd3995812b56760b202c961
+neton-application/neton-application-module-platform  Neton/neton-application-module-platform              1ef338cfe2aa0c1f618bc594f56f00ce3cf9268e
 neton-application/neton-application-module-cs        Neton/neton-application-module-cs                    3a4700029bfa879fa1fa6274c8052f1694397998
 privchat/privchat-service-client                     privchat/privchat-service-client                     81ecb902228e95c702fde4febd8576ecebe3c825
