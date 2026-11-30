@@ -9,6 +9,8 @@ profile="${2:-full}"
 case "$profile" in full|websocket-acceptance) ;; *) echo "Unknown checkout profile: $profile" >&2; exit 2;; esac
 while read -r repo path sha; do
   [[ -z "${repo:-}" || "$repo" == \#* ]] && continue
+  sha="${sha%$'\r'}"
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid locked revision for $repo" >&2; exit 2; }
   if [[ "$profile" == websocket-acceptance ]]; then
     case "$path" in Neton/neton-application-module-cs|privchat/privchat-service-client) continue;; esac
   fi
