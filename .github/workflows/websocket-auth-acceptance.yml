@@ -49,7 +49,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Start-Service -Name 'postgresql*'
+          $pg = @(Get-Service -Name 'postgresql*')
+          if ($pg.Count -ne 1) { throw "Expected one PostgreSQL service on the runner" }
+          $pg[0] | Set-Service -StartupType Manual
+          $pg[0] | Start-Service
           Add-Content $env:GITHUB_PATH $env:PGBIN
           $zip = Join-Path $env:RUNNER_TEMP redis-windows.zip
           $root = Join-Path $env:RUNNER_TEMP redis-windows
@@ -88,7 +91,7 @@ jobs:
           psql -Atq -v ON_ERROR_STOP=1 -d postgres -c 'SELECT 1'
           for probe in touch touch-reversed check; do
             NETON_WS_AUTH_PROBE="$probe" bash tests/security/realm-session-e2e.sh | tee "$probe.log"
-            grep -Fxq WS_AUTH_HTTP_INTEGRATION_OK "$probe.log"
+            tr -d '\r' < "$probe.log" | grep -Fx WS_AUTH_HTTP_INTEGRATION_OK
           done
       - uses: actions/upload-artifact@v7.0.2
         if: always()
