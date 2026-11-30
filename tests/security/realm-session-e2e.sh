@@ -35,6 +35,13 @@ pass() { echo "  ✅ $1"; PASS=$((PASS+1)); }
 fail() { echo "  ❌ $1"; FAIL=$((FAIL+1)); }
 expect() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got $2, want $3)"; fi; }
 q() { psql -d "$DB" -tAc "$1"; }
+redis_get() {
+  if [ -n "${NETON_E2E_REDIS_NATIVE_PID:-}" ]; then
+    "$PYTHON" "$HERE/redis_fixture.py" get "$REDIS_PORT" "$1"
+  else
+    redis-cli -p "$REDIS_PORT" GET "$1"
+  fi
+}
 rc() { redis-cli -p "$REDIS_PORT" "$@"; }
 json() { "$PYTHON" -c "import sys,json;d=json.load(sys.stdin);print(eval('d'+sys.argv[1]))" "$1" 2>/dev/null; }
 # status <method> <path> [token] [body] → HTTP 状态码
@@ -63,10 +70,7 @@ redis_owned() {
   actual=$(rc --raw INFO server 2>/dev/null | tr -d '\r' | sed -n 's/^process_id://p')
   [ "$actual" = "$1" ]
 }
-if [ -n "${NETON_E2E_REDIS_NATIVE_PID:-}" ]; then
-  # The native supervisor owns this Windows process and will always reap it.
-  redis_owned "$NETON_E2E_REDIS_NATIVE_PID" || { echo "Unexpected Redis fixture process"; exit 1; }
-else
+if [ -z "${NETON_E2E_REDIS_NATIVE_PID:-}" ]; then
   redis-server --bind 127.0.0.1 --port "$REDIS_PORT" --save "" --appendonly no >"$WORK/redis.log" 2>&1 & REDIS_PID=$!
   for _ in $(seq 1 30); do redis_owned "$REDIS_PID" && break; kill -0 "$REDIS_PID" 2>/dev/null || break; sleep 0.2; done
   kill -0 "$REDIS_PID" 2>/dev/null && redis_owned "$REDIS_PID" || {
@@ -108,7 +112,7 @@ DEVICE_JSON="{\"deviceId\":\"$ACCOUNT_DEVICE\",\"platform\":\"ios\"}"
 account_login() {
   local mobile=$1
   envelope POST /app/auth/send-sms-code "" "{\"mobile\":\"$mobile\",\"scene\":1}" >/dev/null
-  local code; code=$(rc get "neton:vc:account:login:sms:$mobile")
+  local code; code=$(redis_get "neton:vc:account:login:sms:$mobile")
   envelope POST /app/auth/sms-login "" "{\"mobile\":\"$mobile\",\"smsCode\":\"$code\",\"device\":$DEVICE_JSON}"
 }
 MOBILE="+8613900099001"

@@ -4,7 +4,6 @@ import base64
 import hmac
 import json
 import os
-import subprocess
 import sys
 import time
 from contextlib import ExitStack
@@ -12,6 +11,7 @@ from urllib.request import Request, urlopen
 
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.sync.client import connect
+from redis_fixture import redis_bulk
 
 if not __debug__:
     raise RuntimeError("Run the acceptance fixture with Python assertions enabled")
@@ -78,7 +78,7 @@ def session_record(access):
     claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
     assert claims["login_exp"] >= claims["exp"]
     key = f"neton:auth:session:revoked:{claims['realm']}:{claims['ssn']}"
-    return subprocess.check_output(["redis-cli", "-p", redis_port, "--raw", "GET", key], text=True).strip()
+    return redis_bulk(int(redis_port), "GET", key).decode().strip()
 
 
 def scenario(realm, auth, selected, sibling, other_realm, other):

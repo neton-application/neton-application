@@ -56,15 +56,20 @@ jobs:
           Add-Content $env:GITHUB_PATH $env:PGBIN
           $zip = Join-Path $env:RUNNER_TEMP redis-windows.zip
           $root = Join-Path $env:RUNNER_TEMP redis-windows
-          Invoke-WebRequest 'https://github.com/redis-windows/redis-windows/releases/download/7.4.11/Redis-7.4.11-Windows-x64-msys2.zip' -OutFile $zip
+          Invoke-WebRequest 'https://github.com/redis-windows/redis-windows/releases/download/7.4.11/Redis-7.4.11-Windows-x64-cygwin.zip' -OutFile $zip
           $sha = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
-          if ($sha -ne 'ec629971d76756dd040204297f1a92f43848e7a5f4862d39426beeafcca2a2a9') {
+          if ($sha -ne '835999942bbef27e2b01f4a36955522cf19fff6511e67bbfe3fee322f6586705') {
             throw "Unexpected Redis archive digest"
           }
           Expand-Archive $zip $root
           $redis = @(Get-ChildItem $root -Recurse -Filter redis-server.exe)
           if ($redis.Count -ne 1) { throw "Unexpected Redis archive layout" }
           Add-Content $env:GITHUB_PATH $redis[0].Directory.FullName
+      - name: Verify Windows Redis process ownership before native build
+        if: runner.os == 'Windows'
+        timeout-minutes: 2
+        shell: pwsh
+        run: python tests/security/redis_fixture.py run python -c "print('Redis fixture ready')"
       - name: Link native acceptance executable
         shell: bash
         run: |
@@ -96,7 +101,7 @@ jobs:
             echo "Starting real interface probe: $probe"
             fixture=(bash tests/security/realm-session-e2e.sh)
             if [[ "$RUNNER_OS" == Windows ]]; then
-              fixture=(python tests/security/windows-redis-fixture.py
+              fixture=(python tests/security/redis_fixture.py run
                 "$(cygpath -w "$(command -v bash)")" tests/security/realm-session-e2e.sh)
             fi
             NETON_WS_AUTH_PROBE="$probe" "${fixture[@]}" | tee "$probe.log"
