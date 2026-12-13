@@ -9,7 +9,7 @@ pluginManagement {
 rootProject.name = "neton-application"
 
 // 框架依赖（composite build）
-includeBuild("../neton")
+includeBuild(file("../neton").canonicalFile)
 includeBuild("../geolite4k")
 // 套件基础契约（infra / account 实现与使用 contract.core.IpRegionResolver 等端口）
 includeBuild("../neton-application-contract")

@@ -1,5 +1,5 @@
 import kotlin.system.exitProcess
-import migration.MigrationCommandRunner
+import migration.dispatchCommand
 import migration.MigrationStartupPrecheck
 import neton.core.Neton
 import neton.core.component.cors
@@ -31,13 +31,7 @@ internal fun runApplication(
     extraRoutes: RequestEngine.() -> Unit = {},
     extraStart: suspend (NetonContext) -> Unit = {},
 ) {
-    // ====== Migrate 子命令路径 ======
-    // `./application.kexe migrate <status|up|verify>` — 只跑 migration engine,
-    // 不启动 HTTP / scheduler / WebSocket / controllers / seed。SPEC §五。
-    if (args.firstOrNull() == "migrate") {
-        val code = MigrationCommandRunner.run(args, GeneratedApplicationModules.modules)
-        exitProcess(code)
-    }
+    dispatchCommand(args)?.let { exitProcess(it) }
 
     // ====== Startup migration precheck (SPEC §0.6 红线) ======
     // 正常启动绝不自动 migrate。检查 pending/failed/mismatch,有就 fail-fast。

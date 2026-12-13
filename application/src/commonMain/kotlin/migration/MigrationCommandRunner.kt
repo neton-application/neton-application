@@ -4,61 +4,37 @@
 
 package migration
 
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CancellationException
 import neton.core.module.ModuleInitializer
 import neton.database.adapter.sqlx.SqlxDatabase
 import neton.database.migration.MigrationCommand
 import neton.database.migration.MigrationEngine
 import neton.database.migration.MigrationResult
 
-/**
- * `./application.kexe migrate <status|up|verify>` 子命令编排。
- *
- * 边界:
- *   - 由 `Main.kt` 在 `args.firstOrNull() == "migrate"` 时调用,执行完 `exitProcess(code)`
- *   - **不**走 `Neton.run`,**不**启动 HTTP / scheduler / WebSocket / controllers / seedData
- *   - 配置解析: [MigrationConfigLoader]
- *   - 模块 sources 聚合: [ApplicationMigrationSources](与 startup precheck 复用同一份逻辑)
- *   - 引擎: [neton.database.migration.MigrationEngine](DB-MIG-1/2 frozen contract)
- *
- * 退出码契约(SPEC §5.4):
- *   - 0  全成功 / 无事可做 / 全 ok
- *   - 1  status: 检测到 pending(CI dry-run 提示)
- *   - 2  up 执行失败
- *   - 3  checksum 不一致 / verify 无 history 表
- *   - 4  数据库连接失败
- *   - 64 命令行参数错误
- */
-internal object MigrationCommandRunner {
+/** One invocation owns its connection and records the result before Core maps errors. */
+internal class MigrationCommandRunner {
+    var result: Int? = null
+        private set
 
-    private const val EXIT_OK = 0
-    private const val EXIT_PENDING = 1
-    private const val EXIT_FAILED = 2
-    private const val EXIT_CHECKSUM_MISMATCH = 3
-    private const val EXIT_DB_CONNECT_FAILED = 4
-    private const val EXIT_USAGE_ERROR = 64
+    private val EXIT_OK = 0
+    private val EXIT_PENDING = 1
+    private val EXIT_FAILED = 2
+    private val EXIT_CHECKSUM_MISMATCH = 3
+    private val EXIT_DB_CONNECT_FAILED = 4
+    private val EXIT_USAGE_ERROR = 64
 
-    fun run(args: Array<String>, modules: List<ModuleInitializer>): Int {
-        val command = when (val sub = args.getOrNull(1)) {
-            "status" -> MigrationCommand.STATUS
-            "up" -> MigrationCommand.UP
-            "verify" -> MigrationCommand.VERIFY
-            null -> {
-                println("usage: application.kexe migrate <status|up|verify>")
-                return EXIT_USAGE_ERROR
-            }
-            else -> {
-                println("unknown migrate subcommand: '$sub' (expected: status | up | verify)")
-                return EXIT_USAGE_ERROR
-            }
-        }
-        return try {
-            runBlocking { runEngine(args, modules, command) }
+    suspend fun run(args: Array<String>, modules: List<ModuleInitializer>, command: MigrationCommand): Int {
+        val code = try {
+            runEngine(args, modules, command)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             println("migrate failed: ${e.message}")
             e.printStackTrace()
             EXIT_FAILED
         }
+        result = code
+        return code
     }
 
     private suspend fun runEngine(
@@ -78,6 +54,8 @@ internal object MigrationCommandRunner {
         // ----- 2. 初始化 SqlxDatabase (复用 application 链接的 driver,不启动其他组件) -----
         val dbContext = try {
             SqlxDatabase.initialize(cfg.database)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             println("database connect failed: ${e.message}")
             return EXIT_DB_CONNECT_FAILED
