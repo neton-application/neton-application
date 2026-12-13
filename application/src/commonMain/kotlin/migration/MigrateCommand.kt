@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import neton.application.Neton
 import neton.application.generated.GeneratedApplicationModules
 import neton.core.annotations.Argument
+import neton.core.annotations.Option
 import neton.core.annotations.Command
 import neton.core.component.NetonContext
 import neton.core.command.NetonCommand
@@ -23,11 +24,25 @@ internal class MigrateCommand(
     @Argument("status | up | verify")
     lateinit var action: String
 
-    override suspend fun execute(): Int =
-        runner.run(context.args, GeneratedApplicationModules.modules, actions.getValue(action))
+    @Option("--dry-run", "Preview pending scripts without writing (up only)")
+    var dryRun = false
+
+    @Option("--format", "text (default) or json")
+    var format = "text"
+
+    @Option("--lock-timeout", "Seconds to wait for the upgrade lock (up only, default 60)")
+    var lockTimeout = 60
+
+    override suspend fun execute(): Int {
+        if (format !in setOf("text", "json") || lockTimeout < 0 ||
+            (dryRun && action != "up") || (runner.hasTimeout && (action != "up" || dryRun))) {
+            return runner.invalid("Invalid migration options. Run migrate --help.")
+        }
+        return runner.run(context.args, GeneratedApplicationModules.modules, actions.getValue(action), dryRun, lockTimeout)
+    }
 }
 
-/** Keep the legacy usage diagnostics ahead of configuration loading and the server precheck. */
+/** Determine the output channel before Clikt can reject invalid options. */
 internal fun dispatchCommand(args: Array<String>): Int? {
     when (args.firstOrNull()) {
         "list", "help", "--help", "-h", "--version", "-V" -> return runBlocking { Neton.execute(args) }
@@ -35,22 +50,32 @@ internal fun dispatchCommand(args: Array<String>): Int? {
         else -> return null
     }
     val action = args.getOrNull(1)
-    if (action == "--help" || action == "-h") return runBlocking { Neton.execute(args) }
-    if (action !in actions) {
-        if (action == null) println("usage: application.kexe migrate <status|up|verify>")
-        else println("unknown migrate subcommand: '$action' (expected: status | up | verify)")
-        return 64
+    if ("--help" in args || "-h" in args) return runBlocking { Neton.execute(args) }
+    val json = args.indices.any { i ->
+        args[i] == "--format=json" || (args[i] == "--format" && args.getOrNull(i + 1) == "json")
     }
-
-    val runner = MigrationCommandRunner()
-    val code = runBlocking {
-        Neton.execute(args) { bind(MigrationCommandRunner::class, runner) }
+    val runner = MigrationCommandRunner(json, args.any { it.substringBefore('=') == "--lock-timeout" })
+    val code = when {
+        action == null -> runner.invalid("usage: application.kexe migrate <status|up|verify>")
+        action !in actions -> runner.invalid("unknown migrate subcommand: '$action' (expected: status | up | verify)")
+        args.count { it.substringBefore('=') == "--format" } > 1 -> runner.invalid("Duplicate --format")
+        else -> runBlocking {
+            Neton.executeWithDiagnostics(args, { if (!json) println(it) }) {
+                bind(MigrationCommandRunner::class, runner)
+                if (json) bind(neton.logging.LoggerFactory::class, MigrationDiagnostics)
+            }
+        }
     }
-    // Core reports usage as 2 and startup failure as 1. Only a completed status may report pending.
-    return when {
-        runner.result != null -> code
-        code == 2 -> 64
-        code == 1 -> 2
-        else -> code
+    // Core usage and startup failures precede the runner. Never misreport these as pending.
+    val exit = when {
+        runner.report != null && runner.report?.exitCode == code -> code
+        runner.report == null && code == 2 -> 64
+        else -> 2
     }
+    if (json) {
+        val report = runner.report?.takeIf { it.exitCode == exit }
+            ?: MigrationReport.failure(exit, if (exit == 64) "INVALID_ARGUMENTS" else "COMMAND_FAILED")
+        println(report.json(action?.takeIf { it in actions }, "--dry-run" in args))
+    }
+    return exit
 }

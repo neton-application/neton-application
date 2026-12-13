@@ -48,6 +48,8 @@ history_table = "neton_schema_history"
 CONF
 check 4 '^database connect failed:' migrate status
 override="--database.default.uri=$uri"
+python3 "$root/tests/migration/phase2.py" "$bin" "$uri"
+check 1 "^Dry run complete\." migrate up --dry-run "$override"
 check 1 '^Summary: 0 executed, [1-9][0-9]* pending, 0 changed, 0 failed$' migrate status "$override"
 check 3 '^ABORTED: .*does not exist' migrate verify "$override"
 check 1 'STARTUP ABORTED' "$override"

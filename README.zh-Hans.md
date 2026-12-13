@@ -16,7 +16,7 @@
 
 | 项目 | 选型 |
 |------|------|
-| 语言 | Kotlin 2.4.20 (Multiplatform) |
+| 语言 | Kotlin 2.5.0 (Multiplatform) |
 | 框架 | Neton 1.0.0-beta1 |
 | 编译 | Kotlin/Native → 原生二进制（`application.kexe`） |
 | 数据库 | **仅 PostgreSQL** |
@@ -211,6 +211,8 @@ export NETON_SECURITY__JWT__SECRETKEY="$(openssl rand -base64 48)"
 ```
 
 子命令：`migrate status`（有待执行项时退出码为 1）、`migrate up`、`migrate verify`。已执行的脚本有校验和，禁止修改。
+
+用 `migrate up --dry-run` 只读预览执行顺序。有待执行脚本时返回 1，无变更时返回 0。正式升级使用 PostgreSQL 会话锁，默认等待 60 秒，`--lock-timeout=0` 可立即报告锁冲突。三个操作均支持 `--format=json`。升级请使用直连或会话池，新旧版本混合部署仍须串行。
 
 ### 4. 启动
 

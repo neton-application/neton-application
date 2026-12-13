@@ -12,11 +12,16 @@ rootProject.name = "neton-application"
 includeBuild(file("../neton").canonicalFile)
 includeBuild("../geolite4k")
 // 套件基础契约（infra / account 实现与使用 contract.core.IpRegionResolver 等端口）
-includeBuild("../neton-application-contract")
+// 直接依赖 Neton 的源码库与应用使用同一 Kotlin/Native ABI。
+include(":application-contract")
+project(":application-contract").projectDir = file("../neton-application-contract")
 
 // module-cs 经它访问 PrivChat service API（独立库，非 application module）
 val publicWebSocketAcceptance = providers.gradleProperty("neton.publicWebSocketAcceptance").orNull == "true"
-if (!publicWebSocketAcceptance) includeBuild("../../privchat/privchat-service-client")
+if (!publicWebSocketAcceptance) {
+    include(":privchat-service-client")
+    project(":privchat-service-client").projectDir = file("../../privchat/privchat-service-client")
+}
 
 // Canonical sibling repositories are assembled as source subprojects here.
 // Each repository keeps its own settings.gradle.kts and remains independently buildable.

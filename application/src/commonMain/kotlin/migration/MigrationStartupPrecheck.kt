@@ -101,6 +101,9 @@ internal object MigrationStartupPrecheck {
                     appendLine("revert SQL or create a new V*.sql to evolve; never edit applied scripts.")
                 }
 
+                result.missingCount > 0 ->
+                    "migration history references ${result.missingCount} missing script(s); restore the original modules."
+
                 // pending — 有未应用脚本
                 result.pendingCount > 0 -> buildString {
                     appendLine("${result.pendingCount} pending migration(s) detected. please run:")

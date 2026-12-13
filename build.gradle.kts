@@ -20,8 +20,14 @@ subprojects {
     group = "com.netonstream.app"
     version = "1.0.0"
 
+    if (name == "privchat-service-client") repositories { mavenCentral() }
+
     configurations.configureEach {
         resolutionStrategy.dependencySubstitution {
+            substitute(module("com.netonstream.app:application-contract")).using(project(":application-contract"))
+            if (rootProject.findProject(":privchat-service-client") != null) {
+                substitute(module("com.netonstream:privchat-service-client")).using(project(":privchat-service-client"))
+            }
             substitute(module("com.netonstream.app:module-system")).using(project(":module-system"))
             substitute(module("com.netonstream.app:module-infra")).using(project(":module-infra"))
             substitute(module("com.netonstream.app:module-account")).using(project(":module-account"))

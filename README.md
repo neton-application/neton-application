@@ -24,7 +24,7 @@ and acceptance tests are still required.
 
 | Component | Choice |
 |-----------|--------|
-| Language | Kotlin 2.4.20 (Multiplatform) |
+| Language | Kotlin 2.5.0 (Multiplatform) |
 | Framework | Neton 1.0.0-beta1 |
 | Compilation | Kotlin/Native → native binary (`application.kexe`) |
 | Database | **PostgreSQL only** |
@@ -219,6 +219,8 @@ export NETON_SECURITY__JWT__SECRETKEY="$(openssl rand -base64 48)"
 ```
 
 Subcommands: `migrate status` (exits 1 if anything is pending), `migrate up`, `migrate verify`. Applied scripts are checksummed and must not be modified.
+
+Use `migrate up --dry-run` to preview the ordered scripts without writing. It exits 1 for pending scripts and 0 for no changes. PostgreSQL upgrades use a session lock with a 60-second wait. Use `--lock-timeout=0` to fail immediately on contention. All three actions accept `--format=json`. Use a direct connection or session pooling, and serialize deployments that still include older binaries.
 
 ### 4. Start
 
