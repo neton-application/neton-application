@@ -1,0 +1,40 @@
+# 支付交付契约验收
+
+在 macOS ARM64 上使用 JDK 17、Xcode、Python 3 和 PostgreSQL 17 命令行工具。先把 PostgreSQL 的 bin 目录加入 PATH。在应用仓库根目录运行，参数指向包含类型化配置、HTTP 和事件支持的 Neton 源码。
+
+```bash
+tests/typed/check.sh ~/projects/Neton/neton -Pnetonstream.local=false
+```
+
+脚本使用框架的 Gradle wrapper 和 KSP，按需装配本目录为 downstream-contract。Gradle 只复制同级 neton-application-module-payment 中的 MoneyMessageDelivery.kt、RedPacketOrder.kt 和 MoneyTransferOrder.kt 参与编译。没有替换发行版 dependencies.lock，没有装配生产支付服务。临时 PostgreSQL 实例仅监听回环地址，结束时销毁。
+
+- 发送端加载支付 V001 及 Durable Outbox，接收端加载 COMMITTED Inbox。测试写入两条待处理通知，复用 moneyDeliveryOf 判断红包和转账状态。
+- 测试服务使用回环静态发现地址和内存版 ExternalConfigSource。通过实际 HTTP 访问查询路由。验证错误配置不替换旧版本、正确版本恢复及操作快照保持一致。
+- 模拟 IM 已回执，事务内更新支付通知并提交交付历史事件。强制回滚一次再提交，验证两者同步。Dispatcher 在进程内传送事件到独立数据库，检查错版、摘要不匹配、消费者写完后抛错、重投及回执复用。
+- 验收不实际划款、投递 IM 卡片或连接 Consul。history 仅为测试投影，不能替代支付账本或原通知 worker。
+
+## AR 验收
+
+api 子模块提供事件、配置和查询类型。Payment 使用普通 Kotlin 方法统一调用 payment 端点，覆盖 GET、Query、JSON POST、列表和可空 404。应用在 serviceClients 中绑定实例。生产模块同进程查询继续直接调用 Logic，无需发回环 HTTP。
+
+主模块由生成的应用入口初始化业务依赖和两个独立的类级事件订阅。保持 history.record 与 history.count 原有身份，HistoryStore 通过构造函数注入。history.record 根据方法参数分别处理 Delivered 和 DeliveryChecked，history.count 只接受 Delivered。测试验证两个支付回执的四次独立交付、一条核对事件、错误类型拒绝、四次并发重试、载荷冲突、写入回滚和回执复用。
+
+五条未压缩记录之后再单独投递一条历史记录。第六个活跃载荷占满配额，下一次入队须回滚。安全压缩后旧键仍拒绝重用，新键可入队。最终一条入队记录未投递，随临时数据库销毁。永久身份上限仍为 4096。
+
+## 如何定位失败
+
+本轮使用 [Neton a7a90315](https://github.com/netonframework/neton/commit/a7a903153a81a6d7ab13d5f1b82c869fee005b17)。将支付模块检出到应用仓库的同级目录。先确认当前用户可以运行 initdb 和 pg_ctl。验收成功时进程退出码为 0，日志包含下行。
+
+```text
+PASS delivery policy, discovered payment queries, transactional publish, rollback and replay
+```
+
+| 观察点 | 能判断什么 | 优先核对 |
+| --- | --- | --- |
+| [API](api/src/macosArm64Main/kotlin/Api.kt) 与 [业务类](src/macosArm64Main/kotlin/Contracts.kt) 编译 | 对外协议可跨模块使用，业务方法名可以重构 | KSP 生成的 Spec 和 Event，类级订阅 ID 与方法参数 |
+| [启动与查询](src/macosArm64Main/kotlin/Main.kt) | 真实 HTTP 读取支付状态，配置发布不会改变已开始操作的策略 | 逻辑服务名、两份配置的同版校验、可空返回类型 |
+| 支付通知回滚 | 可以安全重试同一次提交 | 业务 SQL 与 publish 是否共用事务，业务键与载荷是否保持一致 |
+| history、counts、delivery_checks | 同一事件可产生两个独立结果，核对事件只写入核对表 | 先核对目标，再核对事件名和版本，消费写入须使用传入的 DbContext |
+| 新提交失败但可重投旧操作 | 活跃额度与历史身份是两种资源 | 区分未压缩条数与累计目标数，禁止清表或换键重试 |
+
+上线前还需独立验证生产配置源、服务发现、跨进程认证、IM 回执幂等与长期容量。此处的进程内投递不覆盖这些边界。

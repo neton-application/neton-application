@@ -277,6 +277,8 @@ CORS is configured in `Main.kt` (`http { cors { … } }`) and allows all origins
 
 ## Testing
 
+Run the [payment delivery contract](tests/typed/README.md) against a local Neton checkout to check service queries, policy updates and independent history and count projections. This isolated native test leaves the production dependency lock and notification worker unchanged.
+
 ```bash
 # Module unit tests
 ./gradlew :module-system:macosArm64Test :module-account:macosArm64Test :module-member:macosArm64Test

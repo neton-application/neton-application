@@ -269,6 +269,8 @@ CORS 在 `Main.kt` 的 `http { cors { … } }` 中配置，开发期默认放开
 
 ## 测试
 
+[支付交付契约验收](tests/typed/README.md) 用本地 Neton 源码验证服务查询、配置更新、历史与统计独立投递。测试使用隔离数据库，保留生产依赖锁和通知 worker。
+
 ```bash
 # 模块单元测试
 ./gradlew :module-system:macosArm64Test :module-account:macosArm64Test :module-member:macosArm64Test
