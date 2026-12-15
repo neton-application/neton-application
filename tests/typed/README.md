@@ -51,3 +51,13 @@ EVENT_TEST=capacity tests/typed/check.sh ~/projects/Neton/neton -Pnetonstream.lo
 reusable 启用 V079 和 V084。原来的支付验收完成后，检查过期键与异载荷冲突，停写封存、完整迁库并在新代际重试。还会从同一份备份建立只能核对、不能写入的隔离副本。负向测试预期会输出 PostgreSQL 拒绝信息，以退出码和 PASS 断言为准。
 
 capacity 在此基础上用独立 Native 进程分十批发布一万笔双目标事件。真实执行发布、压缩、整组释放与恢复，批量部分以 SQL 生成回执，避免把模拟数据写入支付历史投影。每批重试最早的键，最终迁移包含 20007 个身份的库。P99 只计单次发布事务，空间为三张表与索引的总大小。不要将测试吞吐当作生产支付或 IM 投递能力。
+
+## DOC-05 支付契约验收
+
+在 macOS ARM64 上设置 `DOC_TEST=1` 再运行 `bash tests/typed/check.sh /path/to/neton -Pnetonstream.local=false`。除原有 PostgreSQL 测试外，还需 npm 和 Node。可设置 `NETON_SCALAR_ARCHIVE` 指向预下载的 Scalar 1.88.0 npm 压缩包。Redocly 2.84.0 和 TypeScript 5.9.3 使用 npm 缓存或按需获取。
+
+`export` 模式从生成的 Controller 注册表输出两行 JSON，不启动数据库和 HTTP。`docs` 模式使用同一注册表、构造器注入的 DbContext 和支付模块真实的 moneyDeliveryOf。只在临时数据库写入测试数据。测试核对单笔、批量、重复 Query、缺参和格式错误，检查隐藏接口仍能运行，并逐字节比较静态和在线 JSON。生产、未知和缺省环境不会注册文档入口。此 Controller 只在验收工程中使用，未发布为生产支付 API。
+
+可用 `-PdocKDoc=true` 单独编译并运行 `downstream-contract.kexe export` 核对批量接口的 KDoc 回退。正常验收使用默认关闭的配置。
+
+运行 `python3 tests/typed/doc_metadata.py /path/to/neton` 可在临时副本验证 KDoc 开关、第三方同名注解、Controller 增删、Gradle 缓存恢复、构造参数与属性说明冲突，以及错误响应类型。不会改写业务源码。

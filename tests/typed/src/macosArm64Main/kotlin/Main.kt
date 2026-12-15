@@ -36,6 +36,8 @@ private val writer = OutboxWriter("outbox-fixture", getEnv("WRITER_GENERATION")?
 private val routes = listOf(OutboxFanOutTarget("history.record", "history"), OutboxFanOutTarget("history.count", "history"))
 
 fun main(args: Array<String>) {
+    if (args.firstOrNull() == "export") return exportPayment()
+    if (args.firstOrNull() == "docs") return servePayment(args.drop(1).toTypedArray())
     if (args.singleOrNull() in setOf("capacity", "restored")) {
         runBlocking {
             SqlxDatabase.withIsolatedContext(DatabaseConfig(DatabaseDriver.POSTGRESQL, getEnv("DB")!!)) {
@@ -57,6 +59,7 @@ fun main(args: Array<String>) {
         return Json.encodeToString(DeliveryStatus.serializer(), DeliveryStatus(state, message))
     }
     Neton.run(args) {
+        bind(DbContext::class, db)
         bind(EventHandlers::class, handlers)
         configs(DeliveryPolicySpec, WindowSpec) {
             val valid = it.get<DeliveryPolicy>().retentionSeconds >= it.get<Window>().acceptSeconds

@@ -29,6 +29,7 @@ kotlin {
         implementation(project(":neton-core"))
         implementation(project(":neton-routing"))
         implementation(project(":neton-http"))
+        implementation(project(":neton-doc"))
         implementation(project(":neton-database"))
         implementation(project(":neton-durable"))
         implementation(libs.kotlinx.serialization.json)
@@ -36,4 +37,8 @@ kotlin {
     }
 }
 dependencies { add("kspMacosArm64", project(":neton-ksp")) }
-ksp { arg("neton.application", "true") }
+ksp {
+    arg("neton.application", "true")
+    arg("neton.contractMetadata", "true")
+    arg("neton.doc.includeKDoc", providers.gradleProperty("docKDoc").orElse("false").get())
+}

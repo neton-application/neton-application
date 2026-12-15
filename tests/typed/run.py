@@ -41,8 +41,11 @@ with database("outbox") as (db, sql), database("receiver") as (inbox, target), t
     config = Path(work) / "config"
     config.mkdir()
     (config / "application.conf").write_text(
-        f'[application]\nname = "typed"\n[server]\nhost = "127.0.0.1"\nport = {port}\n')
+        f'[application]\nname = "typed"\nversion = "1.0"\n[server]\nhost = "127.0.0.1"\nport = {port}\n')
     env = dict(os.environ, DB=db, INBOX=inbox, PORT=str(port), WRITER_GENERATION="1" if mode == "legacy" else "2")
+    if os.environ.get("DOC_TEST") == "1":
+        from payment_doc import verify_docs
+        verify_docs(binary, Path(work), env, port)
     proc = subprocess.Popen([binary], cwd=work, env=env)
     try:
         for _ in range(200):
