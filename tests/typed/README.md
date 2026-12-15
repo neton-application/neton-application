@@ -19,7 +19,7 @@ api 子模块提供事件、配置和查询类型。Payment 使用普通 Kotlin 
 
 主模块由生成的应用入口初始化业务依赖和两个独立的类级事件订阅。保持 history.record 与 history.count 原有身份，HistoryStore 通过构造函数注入。history.record 根据方法参数分别处理 Delivered 和 DeliveryChecked，history.count 只接受 Delivered。测试验证两个支付回执的四次独立交付、一条核对事件、错误类型拒绝、四次并发重试、载荷冲突、写入回滚和回执复用。
 
-五条未压缩记录之后再单独投递一条历史记录。第六个活跃载荷占满配额，下一次入队须回滚。安全压缩后旧键仍拒绝重用，新键可入队。最终一条入队记录未投递，随临时数据库销毁。永久身份上限仍为 4096。
+五条未压缩记录之后再单独投递一条历史记录。第六个活跃载荷占满配额，下一次入队须回滚。安全压缩后旧键仍拒绝重用，新键可入队。最终一条入队记录未投递，随临时数据库销毁。默认模式永久身份上限仍为 4096。
 
 ## 如何定位失败
 
@@ -38,3 +38,16 @@ PASS delivery policy, discovered payment queries, transactional publish, rollbac
 | 新提交失败但可重投旧操作 | 活跃额度与历史身份是两种资源 | 区分未压缩条数与累计目标数，禁止清表或换键重试 |
 
 上线前还需独立验证生产配置源、服务发现、跨进程认证、IM 回执幂等与长期容量。此处的进程内投递不覆盖这些边界。
+
+## AR-10 可选容量验收
+
+从应用仓库根目录运行，PostgreSQL 工具还需包含 pg_dump 和 pg_restore。默认不设置 EVENT_TEST 时继续覆盖旧模式。
+
+```bash
+EVENT_TEST=reusable tests/typed/check.sh ~/projects/Neton/neton -Pnetonstream.local=false
+EVENT_TEST=capacity tests/typed/check.sh ~/projects/Neton/neton -Pnetonstream.local=false
+```
+
+reusable 启用 V079 和 V084。原来的支付验收完成后，检查过期键与异载荷冲突，停写封存、完整迁库并在新代际重试。还会从同一份备份建立只能核对、不能写入的隔离副本。负向测试预期会输出 PostgreSQL 拒绝信息，以退出码和 PASS 断言为准。
+
+capacity 在此基础上用独立 Native 进程分十批发布一万笔双目标事件。真实执行发布、压缩、整组释放与恢复，批量部分以 SQL 生成回执，避免把模拟数据写入支付历史投影。每批重试最早的键，最终迁移包含 20007 个身份的库。P99 只计单次发布事务，空间为三张表与索引的总大小。不要将测试吞吐当作生产支付或 IM 投递能力。

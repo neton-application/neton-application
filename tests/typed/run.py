@@ -12,11 +12,21 @@ here = Path(__file__).resolve().parent
 neton = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(neton / "tools/ci"))
 from durable_dc03 import database, expect, request
+from durable_event_capacity import activate, handoff
 
 payment = here.parents[2] / "neton-application-module-payment"
 binary = here / "build/bin/macosArm64/debugExecutable/downstream-contract.kexe"
 
 with database("outbox") as (db, sql), database("receiver") as (inbox, target), tempfile.TemporaryDirectory() as work:
+    mode = os.environ.get("EVENT_TEST", "legacy")
+    if mode not in {"legacy", "reusable", "capacity"}:
+        raise ValueError("unknown EVENT_TEST mode")
+    if mode != "legacy":
+        schema = neton / "neton-durable/sql/postgresql"
+        sql("UPDATE nd_outbox_writer SET writable=false")
+        for version in ("V079", "V084"):
+            sql(next(schema.glob(version + "__*.sql")).read_text())
+        activate(sql, sql("SELECT nd_event_seal()"), 2)
     sql((payment / "sql/postgresql/V001__schema.sql").read_text())
     sql("""INSERT INTO pay_money_message_notification_outbox
         (id,event_type,payload_json,ref_type,ref_id,status) VALUES
@@ -32,7 +42,8 @@ with database("outbox") as (db, sql), database("receiver") as (inbox, target), t
     config.mkdir()
     (config / "application.conf").write_text(
         f'[application]\nname = "typed"\n[server]\nhost = "127.0.0.1"\nport = {port}\n')
-    proc = subprocess.Popen([binary], cwd=work, env=dict(os.environ, DB=db, INBOX=inbox, PORT=str(port)))
+    env = dict(os.environ, DB=db, INBOX=inbox, PORT=str(port), WRITER_GENERATION="1" if mode == "legacy" else "2")
+    proc = subprocess.Popen([binary], cwd=work, env=env)
     try:
         for _ in range(200):
             if proc.poll() is not None:
@@ -55,6 +66,18 @@ with database("outbox") as (db, sql), database("receiver") as (inbox, target), t
         expect(target("SELECT count(*) FROM history"), "3")
         expect(target("SELECT count(*) FROM counts"), "2")
         expect(target("SELECT ref_id FROM delivery_checks"), "1")
+        if mode != "legacy":
+            if mode == "capacity":
+                subprocess.run([binary, "capacity"], cwd=work, env=env, check=True, timeout=1800)
+            extra = 20000 if mode == "capacity" else 0
+            expect(sql("SELECT identities,occupied,retired FROM nd_event_capacity"), f"{7+extra}|6|{1+extra}")
+
+            def verify_restored(name, generation):
+                restored = dict(env, DB=db.rsplit("/", 1)[0]+"/"+name, WRITER_GENERATION=str(generation))
+                subprocess.run([binary, "restored"], cwd=work, env=restored, check=True, timeout=60)
+
+            handoff(sql, 7+extra, 2, verify_restored)
+            print("PASS V084 capacity", sql("SELECT * FROM nd_event_capacity"))
         print("PASS delivery policy, discovered payment queries, transactional publish, rollback and replay")
     finally:
         proc.terminate()

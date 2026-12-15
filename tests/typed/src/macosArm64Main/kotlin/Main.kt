@@ -32,10 +32,20 @@ private class Releases : ExternalConfigSource {
 }
 
 private val scope = OutboxScope("payments", "local", "payment")
-private val writer = OutboxWriter("outbox-fixture", 1)
+private val writer = OutboxWriter("outbox-fixture", getEnv("WRITER_GENERATION")?.toLong() ?: 1L)
 private val routes = listOf(OutboxFanOutTarget("history.record", "history"), OutboxFanOutTarget("history.count", "history"))
 
 fun main(args: Array<String>) {
+    if (args.singleOrNull() in setOf("capacity", "restored")) {
+        runBlocking {
+            SqlxDatabase.withIsolatedContext(DatabaseConfig(DatabaseDriver.POSTGRESQL, getEnv("DB")!!)) {
+                val event = Delivered("RED_PACKET", 1, "101")
+                if (args.single() == "capacity") exerciseCapacity(it, OutboxRetention(it, writer), event)
+                else verifyRestored(it, event)
+            }
+        }
+        return
+    }
     val port = getEnv("PORT")!!.toInt()
     val releases = Releases()
     lateinit var logic: PaymentQueries
@@ -207,5 +217,94 @@ private suspend fun verifyRetention(db: DbContext, handler: OutboxTransport, eve
     }.exceptionOrNull() is SubmissionExpired)
     db.transaction(events) { events.publish("after-full", event.copy(id = 4)) }
     check(db.fetchAll("SELECT 1 FROM nd_submission WHERE details_compacted").size == 1)
+    if (db.fetchAll("SELECT 1 WHERE to_regclass('nd_event_capacity') IS NOT NULL").isNotEmpty()) {
+        check(retention.retireAcknowledged() == 1)
+        check(retention.retireAcknowledged() == 0)
+        check(runCatching {
+            db.transaction(events) { events.publish(key, event.copy(id = 3)) }
+        }.exceptionOrNull() is SubmissionExpired)
+        check(runCatching {
+            db.transaction(events) { events.publish(key, event.copy(id = 99)) }
+        }.exceptionOrNull() is SubmissionConflict)
+    }
     println("PASS active capacity recovered, expired identity preserved")
+}
+
+/** Real publication and retention. Only the remote acknowledgements are synthesized for this load. */
+private suspend fun exerciseCapacity(db: DbContext, retention: OutboxRetention, event: Delivered) {
+    val events = DurableEvents(db, scope, writer, EventRoute(DeliveredEvent, routes, 3, 3))
+    val latencies = mutableListOf<Long>()
+    val started = kotlin.time.TimeSource.Monotonic.markNow()
+    suspend fun submit(id: Int) = db.transaction(events) {
+        events.publish("volume-$id", event.copy(id = id.toLong()))
+    }
+    repeat(10) { batch ->
+        repeat(1000) { index ->
+            val start = kotlin.time.TimeSource.Monotonic.markNow()
+            submit(batch * 1000 + index)
+            latencies.add(start.elapsedNow().inWholeMicroseconds)
+        }
+        check(db.execute("""
+            UPDATE nd_outbox SET delivery_state='HANDED_OFF',receipt_id=message_id::text,attempts=1
+            WHERE fanout_invocation_id IS NOT NULL AND delivery_state='READY'
+        """.trimIndent()).toInt() == 2000)
+        var retired = 0
+        withTimeout(120000) {
+            while (retired < 2000) {
+                val compacted = retention.compactAcknowledged(64)
+                retired += retention.retireAcknowledged(64)
+                if (compacted == 0) delay(100)
+            }
+        }
+        check(retired == 2000)
+        check(runCatching { submit(0) }.exceptionOrNull() is SubmissionExpired)
+        check(runCatching {
+            db.transaction(events) { events.publish("volume-0", event.copy(id = -1)) }
+        }.exceptionOrNull() is SubmissionConflict)
+        val p99 = latencies.takeLast(1000).sorted()[989]
+        println("PASS retired batch ${batch + 1}, elapsed ${started.elapsedNow()}, publish_p99_us=$p99")
+    }
+    val bytes = db.fetchAll("""
+        SELECT (pg_total_relation_size('nd_submission') + pg_total_relation_size('nd_outbox')
+            + pg_total_relation_size('nd_submission_slot'))::bigint AS bytes
+    """.trimIndent()).single().long("bytes")
+    println("PASS 10000 dual-target submissions p99_us=${latencies.sorted()[9899]} bytes=$bytes")
+}
+
+private suspend fun verifyRestored(db: DbContext, event: Delivered) {
+    val events = DurableEvents(db, scope, writer, EventRoute(DeliveredEvent, routes.reversed()))
+    val original = event.copy(id = 3)
+    check(DurableClient(db, scope, writer).findSubmission("compact-me") == SubmissionLookup.Expired)
+    check(runCatching {
+        db.transaction(events) { events.publish("compact-me", original) }
+    }.exceptionOrNull() is SubmissionExpired)
+    if (getEnv("EVENT_TEST") == "capacity") {
+        check(runCatching {
+            db.transaction(events) { events.publish("volume-0", event.copy(id = 0)) }
+        }.exceptionOrNull() is SubmissionExpired)
+    }
+    val stale = DurableEvents(db, scope, writer.copy(generation = writer.generation - 1),
+        EventRoute(DeliveredEvent, routes))
+    check(runCatching {
+        db.transaction(stale) { stale.publish("stale", event) }
+    }.exceptionOrNull() is OutboxWriterUnavailable)
+    val current = DurableEvents(db, scope, writer, EventRoute(DeliveredEvent, routes, 3, 3))
+    val group = db.transaction(current) { current.publish("after-cutover", event) }
+    check(db.execute("""
+        UPDATE nd_outbox SET delivery_state='HANDED_OFF',receipt_id=message_id::text,attempts=1
+        WHERE fanout_invocation_id=CAST(:id AS uuid)
+    """.trimIndent(), mapOf("id" to group)).toInt() == 2)
+    val retention = OutboxRetention(db, writer)
+    withTimeout(8000) { while (retention.compactAcknowledged(1) == 0) delay(100) }
+    check(retention.retireAcknowledged() == 0)
+    check(retention.compactAcknowledged(1) == 1)
+    coroutineScope {
+        val releases = List(2) { async { retention.retireAcknowledged() } }
+        val replays = List(4) { async {
+            runCatching { db.transaction(current) { current.publish("after-cutover", event) } }.exceptionOrNull()
+        } }
+        check(releases.awaitAll().sum() == 2)
+        check(replays.awaitAll().all { it is SubmissionExpired })
+    }
+    println("PASS restored replay, old writer fenced, partial group held, concurrent retirement released two slots once")
 }
