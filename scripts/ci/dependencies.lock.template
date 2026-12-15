@@ -17,3 +17,6 @@ neton-application/neton-application-module-payment   Neton/neton-application-mod
 neton-application/neton-application-module-platform  Neton/neton-application-module-platform
 neton-application/neton-application-module-cs        Neton/neton-application-module-cs
 privchat/privchat-service-client                  privchat/privchat-service-client
+netonframework/openssl-kotlin                        Neton/openssl-kotlin
+zoujiaqing/msgtrans-kotlin                           Neton/msgtrans-kotlin
+neton-application/neton-application-module-pulse     Neton/neton-application-module-pulse

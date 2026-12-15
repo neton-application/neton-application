@@ -12,7 +12,7 @@ while read -r repo path sha; do
   sha="${sha%$'\r'}"
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid locked revision for $repo" >&2; exit 2; }
   if [[ "$profile" == websocket-acceptance ]]; then
-    case "$path" in Neton/neton-application-module-cs|privchat/privchat-service-client) continue;; esac
+    case "$path" in Neton/neton-application-module-cs|Neton/neton-application-module-pulse|Neton/msgtrans-kotlin|Neton/openssl-kotlin|privchat/privchat-service-client) continue;; esac
   fi
   url="https://github.com/$repo.git"
   [ -n "$token" ] && url="https://x-access-token:${token}@github.com/$repo.git"

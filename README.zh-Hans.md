@@ -41,6 +41,7 @@
 | `neton-application-module-member` | 会员成长：等级、积分、签到、邀请、收货地址、分组标签（依赖 account） |
 | `neton-application-module-payment` | 支付：渠道、订单、退款、钱包、转账、提现、银行卡 |
 | `neton-application-module-platform` | 开放平台：客户端、API 目录、计费、调用日志与统计 |
+| `neton-application-module-pulse` | PulseKit 事件接入、分析与告警 |
 | `neton-application-module-cs` | 客服（经 `privchat-service-client` 接入 PrivChat） |
 | `neton-application-front`（及 `neton-application-front-*`） | 管理端前端（React 19 + Next.js） |
 | `neton-application-client`（及 `neton-application-client-*`） | 用户中台 / C 端控制台（React 19 + Next.js） |
@@ -52,6 +53,16 @@ projects/
 ├── Neton/
 │   ├── neton/                               # 框架
 │   ├── geolite4k/
+│   ├── io/
+│   ├── http/
+│   ├── tls/
+│   ├── websocket/
+│   ├── msgtrans-kotlin/
+│   └── openssl-kotlin/
+├── neton-application/
+│   ├── neton -> ../Neton/neton
+│   ├── geolite4k -> ../Neton/geolite4k
+│   ├── neton-application-contract/
 │   ├── neton-application/                   # 本仓库
 │   ├── neton-application-module-system/
 │   ├── neton-application-module-infra/
@@ -59,12 +70,15 @@ projects/
 │   ├── neton-application-module-member/
 │   ├── neton-application-module-payment/
 │   ├── neton-application-module-platform/
+│   ├── neton-application-module-pulse/
 │   ├── neton-application-module-cs/
 │   ├── neton-application-front/
 │   └── neton-application-client/
 └── privchat/
     └── privchat-service-client/             # module-cs 使用
 ```
+
+macOS 和 Linux 默认装配 Pulse。首次启动前按迁移流程应用 Pulse 的 PostgreSQL 脚本，并配置 Redis。长连接服务默认监听 `0.0.0.0:6000`，可通过 `PULSE_INGEST_HOST` 和 `PULSE_INGEST_PORT` 修改。Windows 交叉编译或无需 Pulse 时传 `-Pneton.pulse=false`。
 
 干净环境需要检出的仓库及锁定的提交号见 `scripts/ci/dependencies.lock`；`scripts/ci/checkout-dependencies.sh <工作区根目录>` 按它检出（CI 即用此脚本）。
 
@@ -115,6 +129,7 @@ application
 ├── module-member        ← account
 ├── module-payment       ← system、account
 ├── module-platform      ← system
+├── module-pulse         ← system
 └── module-cs            ← account、payment
 ```
 

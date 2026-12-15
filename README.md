@@ -49,6 +49,7 @@ Multi-repo + Gradle Composite Build. One repository per module; this distributio
 | `neton-application-module-member` | Member growth: levels, points, check-in, invites, addresses, groups/tags (depends on account) |
 | `neton-application-module-payment` | Payment: channels, orders, refunds, wallets, transfers, withdrawals, bank cards |
 | `neton-application-module-platform` | Open platform: clients, API catalog, billing, call logs and statistics |
+| `neton-application-module-pulse` | PulseKit event ingestion, analytics and alerts |
 | `neton-application-module-cs` | Customer service (talks to PrivChat via `privchat-service-client`) |
 | `neton-application-front` (+ `neton-application-front-*`) | Admin frontend (React 19 + Next.js) |
 | `neton-application-client` (+ `neton-application-client-*`) | End-user console (React 19 + Next.js) |
@@ -60,6 +61,16 @@ projects/
 ├── Neton/
 │   ├── neton/                               # Framework
 │   ├── geolite4k/
+│   ├── io/
+│   ├── http/
+│   ├── tls/
+│   ├── websocket/
+│   ├── msgtrans-kotlin/
+│   └── openssl-kotlin/
+├── neton-application/
+│   ├── neton -> ../Neton/neton
+│   ├── geolite4k -> ../Neton/geolite4k
+│   ├── neton-application-contract/
 │   ├── neton-application/                   # This repo
 │   ├── neton-application-module-system/
 │   ├── neton-application-module-infra/
@@ -67,12 +78,15 @@ projects/
 │   ├── neton-application-module-member/
 │   ├── neton-application-module-payment/
 │   ├── neton-application-module-platform/
+│   ├── neton-application-module-pulse/
 │   ├── neton-application-module-cs/
 │   ├── neton-application-front/
 │   └── neton-application-client/
 └── privchat/
     └── privchat-service-client/             # Used by module-cs
 ```
+
+Pulse is enabled by default on macOS and Linux. Apply its PostgreSQL migrations and configure Redis before startup. The listener defaults to `0.0.0.0:6000`. Override it with `PULSE_INGEST_HOST` and `PULSE_INGEST_PORT`. Use `-Pneton.pulse=false` for Windows cross-builds or to omit Pulse.
 
 The exact repositories and pinned commits for a clean checkout are listed in `scripts/ci/dependencies.lock`; `scripts/ci/checkout-dependencies.sh <workspace-root>` checks them out (CI uses this).
 
@@ -123,6 +137,7 @@ application
 ├── module-member        ← account
 ├── module-payment       ← system, account
 ├── module-platform      ← system
+├── module-pulse         ← system
 └── module-cs            ← account, payment
 ```
 

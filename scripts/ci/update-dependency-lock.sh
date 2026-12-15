@@ -13,6 +13,10 @@ warn=0
 while read -r repo path; do
   [[ -z "${repo:-}" || "$repo" == \#* ]] && continue
   dir="$workspace/$path"
+  # CI checks out the suite under Neton/. Locally use the distribution's actual siblings.
+  if [[ "$path" == Neton/neton-application-* ]]; then
+    dir="$here/../../../${path##*/}"
+  fi
   [ -d "$dir/.git" ] || { echo "missing checkout: $dir" >&2; exit 1; }
   branch="$(git -C "$dir" rev-parse --abbrev-ref HEAD)"
   ref="refs/heads/$branch"

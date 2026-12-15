@@ -45,3 +45,21 @@ if (!publicWebSocketAcceptance) {
 
 // 应用入口
 include(":application")
+
+// msgtrans supports macOS and Linux. Use -Pneton.pulse=false for a Windows cross-build.
+val pulseEnabled = providers.gradleProperty("neton.pulse").orNull?.toBooleanStrict()
+    ?: !System.getProperty("os.name").startsWith("Windows")
+if (pulseEnabled && !publicWebSocketAcceptance) {
+    include(":module-pulse")
+    project(":module-pulse").projectDir = file("../neton-application-module-pulse")
+    val msgtrans = file("../neton").canonicalFile.resolveSibling("msgtrans-kotlin")
+    if (msgtrans.isDirectory && !providers.gradleProperty("msgtrans.sourcesDir").isPresent) {
+        includeBuild(msgtrans)
+    }
+}
+
+val localOpenSsl = file("../neton").canonicalFile.resolveSibling("openssl-kotlin")
+if (localOpenSsl.isDirectory && providers.gradleProperty("netonstream.local").orNull != "false" &&
+    providers.gradleProperty("netonstream.local.openssl").orNull == null) {
+    includeBuild(localOpenSsl)
+}

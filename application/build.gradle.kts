@@ -12,8 +12,10 @@ val websocketAuthAcceptance = providers.gradleProperty("neton.websocketAuthAccep
 val publicWebSocketAcceptance = providers.gradleProperty("neton.publicWebSocketAcceptance").map(String::toBooleanStrict).orElse(false)
 require(!publicWebSocketAcceptance.get() || websocketAuthAcceptance.get()) { "Public profile is only for WebSocket acceptance" }
 
+val pulseEnabled = findProject(":module-pulse") != null
+
 kotlin {
-    listOf(macosArm64(), linuxX64(), linuxArm64(), mingwX64()).forEach { target ->
+    listOfNotNull(macosArm64(), linuxX64(), linuxArm64(), if (pulseEnabled) null else mingwX64()).forEach { target ->
         target.binaries {
             executable {
                 entryPoint = "main"
@@ -52,6 +54,7 @@ kotlin {
                 implementation(project(":module-member"))
                 implementation(project(":module-payment"))
                 implementation(project(":module-platform"))
+                if (pulseEnabled) implementation(project(":module-pulse"))
                 if (!publicWebSocketAcceptance.get()) implementation(project(":module-cs"))
 
                 // 框架依赖
@@ -78,7 +81,7 @@ dependencies {
     add("kspMacosArm64", "com.netonstream:neton-ksp")
     add("kspLinuxX64", "com.netonstream:neton-ksp")
     add("kspLinuxArm64", "com.netonstream:neton-ksp")
-    add("kspMingwX64", "com.netonstream:neton-ksp")
+    if (!pulseEnabled) add("kspMingwX64", "com.netonstream:neton-ksp")
 }
 
 // MANIFEST-P2: application 模块 registry 唯一来源。引入/移除模块 = settings.gradle
@@ -87,7 +90,10 @@ dependencies {
 // 子命令 / startup precheck / serve modules(...) 三处共用，不再手写模块列表。
 // 顺序 = 声明顺序（Neton.run 内部仍按 dependsOn 拓扑排序兜底）。
 ksp {
-    arg("neton.modules", if (publicWebSocketAcceptance.get()) "system,infra,account,member,payment,platform" else "system,infra,account,member,payment,platform,cs")
+    val modules = mutableListOf("system", "infra", "account", "member", "payment", "platform")
+    if (!publicWebSocketAcceptance.get()) modules += "cs"
+    if (pulseEnabled) modules += "pulse"
+    arg("neton.modules", modules.joinToString(","))
 }
 
 // KSP emits shared Kotlin source, but its native dependencies must match the host.
