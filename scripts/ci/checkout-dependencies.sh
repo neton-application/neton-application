@@ -5,6 +5,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 workspace="${1:?usage: checkout-dependencies.sh <workspace-root>}"
 token="${NETON_CI_TOKEN:-}"
+unset NETON_CI_TOKEN
 profile="${2:-full}"
 case "$profile" in full|websocket-acceptance) ;; *) echo "Unknown checkout profile: $profile" >&2; exit 2;; esac
 while read -r repo path sha; do
@@ -15,11 +16,19 @@ while read -r repo path sha; do
     case "$path" in Neton/neton-application-module-cs|Neton/neton-application-module-pulse|privchat/privchat-service-client) continue;; esac
   fi
   url="https://github.com/$repo.git"
-  [ -n "$token" ] && url="https://x-access-token:${token}@github.com/$repo.git"
   dest="$workspace/$path"
   mkdir -p "$dest"
   git -C "$dest" init -q
-  git -C "$dest" fetch -q --depth 1 "$url" "$sha"
+  if [[ "$repo" == neton-application/neton-application-module-cs && -n "$token" ]]; then
+    # Keep the scoped credential out of URLs, git config files and command arguments.
+    auth=$(printf 'x-access-token:%s' "$token" | base64 | tr -d '\r\n')
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+      GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
+      git -C "$dest" fetch -q --depth 1 "$url" "$sha"
+    unset auth
+  else
+    git -C "$dest" fetch -q --depth 1 "$url" "$sha"
+  fi
   git -C "$dest" checkout -q FETCH_HEAD
   echo "checked out $repo@${sha:0:12} -> $path"
 done < "$here/dependencies.lock"

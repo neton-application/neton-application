@@ -13,8 +13,8 @@ on:
       - main
       - master
 
-env:
-  NETON_CI_TOKEN: ${{ secrets.NETON_CI_TOKEN }}
+permissions:
+  contents: read
 
 jobs:
   build-and-test:
@@ -27,6 +27,8 @@ jobs:
           path: Neton/neton-application
 
       - name: Checkout locked dependencies
+        env:
+          NETON_CI_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.NETON_CI_TOKEN || '' }}
         run: Neton/neton-application/scripts/ci/checkout-dependencies.sh "$GITHUB_WORKSPACE"
 
       - name: Set up JDK 17
@@ -102,6 +104,8 @@ jobs:
           path: Neton/neton-application
 
       - name: Checkout locked dependencies
+        env:
+          NETON_CI_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.NETON_CI_TOKEN || '' }}
         run: Neton/neton-application/scripts/ci/checkout-dependencies.sh "$GITHUB_WORKSPACE"
 
       - name: Set up JDK 17
@@ -127,6 +131,8 @@ jobs:
           path: Neton/neton-application
 
       - name: Checkout locked dependencies
+        env:
+          NETON_CI_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.NETON_CI_TOKEN || '' }}
         run: Neton/neton-application/scripts/ci/checkout-dependencies.sh "$GITHUB_WORKSPACE"
 
       - name: Set up JDK 17
@@ -137,6 +143,7 @@ jobs:
           cache: gradle
 
       - name: Start PostgreSQL
+        id: postgres
         run: |
           brew install postgresql@16
           brew services start postgresql@16
@@ -157,7 +164,7 @@ jobs:
         run: ./gradlew :module-infra:postgresContractTest
 
       - name: Assert no temporary databases left behind
-        if: always()
+        if: always() && steps.postgres.outcome == 'success'
         run: |
           left=$(/opt/homebrew/opt/postgresql@16/bin/psql -d postgres -tAc \
             "SELECT count(*) FROM pg_database WHERE datname LIKE 'evtest_%' AND datname <> 'evtest_admin';")
