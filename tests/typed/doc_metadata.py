@@ -6,15 +6,17 @@ import sys
 import tempfile
 
 here = Path(__file__).resolve().parent
-neton = Path(sys.argv[1]).resolve()
+# Retain the checkout argument for compatibility with check.sh callers.
+if len(sys.argv) < 2:
+    raise SystemExit(__doc__)
 
 
 def check(stage, *options, failure=None):
     result = subprocess.run([
-        "./gradlew", *sys.argv[2:], "-Pneton.database.driver=postgres", "-Pnetonstream.local=false",
+        "./gradlew", *sys.argv[2:], "-Pneton.database.driver=postgres",
         f"-Pneton.contractDir={project}", "--build-cache", "-Pksp.incremental=true", *options,
         ":downstream-contract:kspKotlinMacosArm64"
-    ], cwd=neton, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
+    ], cwd=here.parents[1], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
     if failure:
         assert result.returncode and failure in result.stdout, result.stdout[-4000:]
         return

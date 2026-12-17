@@ -19,24 +19,22 @@ kotlin {
     macosArm64 {
         binaries.executable {
             entryPoint = "contract.main"
-            linkerOpts("-L${project(":neton-core").file("build/nativeInterop/macosArm64").absolutePath}", "-lenv")
-            linkTaskProvider.configure { dependsOn(":neton-core:archivePosixEnvMacosArm64") }
         }
         compilations.getByName("main").defaultSourceSet.kotlin.srcDir(paymentSources)
     }
     sourceSets.commonMain.dependencies {
         implementation(project(":downstream-contract:api"))
-        implementation(project(":neton-core"))
-        implementation(project(":neton-routing"))
-        implementation(project(":neton-http"))
-        implementation(project(":neton-doc"))
-        implementation(project(":neton-database"))
-        implementation(project(":neton-durable"))
+        implementation("com.netonstream:neton-core")
+        implementation("com.netonstream:neton-routing")
+        implementation("com.netonstream:neton-http")
+        implementation("com.netonstream:neton-doc")
+        implementation("com.netonstream:neton-database")
+        implementation("com.netonstream:neton-durable")
         implementation(libs.kotlinx.serialization.json)
         implementation(libs.kotlinx.coroutines.core)
     }
 }
-dependencies { add("kspMacosArm64", project(":neton-ksp")) }
+dependencies { add("kspMacosArm64", "com.netonstream:neton-ksp") }
 ksp {
     arg("neton.application", "true")
     arg("neton.contractMetadata", "true")

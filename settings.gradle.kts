@@ -8,8 +8,7 @@ pluginManagement {
 
 rootProject.name = "neton-application"
 
-// 框架依赖（composite build）
-includeBuild(file("../neton").canonicalFile)
+// Neton and its protocol stack resolve from Maven Central. Only the SQL build script uses ../neton.
 includeBuild("../geolite4k")
 // 套件基础契约（infra / account 实现与使用 contract.core.IpRegionResolver 等端口）
 // 直接依赖 Neton 的源码库与应用使用同一 Kotlin/Native ABI。
@@ -52,14 +51,11 @@ val pulseEnabled = providers.gradleProperty("neton.pulse").orNull?.toBooleanStri
 if (pulseEnabled && !publicWebSocketAcceptance) {
     include(":module-pulse")
     project(":module-pulse").projectDir = file("../neton-application-module-pulse")
-    val msgtrans = file("../neton").canonicalFile.resolveSibling("msgtrans-kotlin")
-    if (msgtrans.isDirectory && !providers.gradleProperty("msgtrans.sourcesDir").isPresent) {
-        includeBuild(msgtrans)
-    }
 }
 
-val localOpenSsl = file("../neton").canonicalFile.resolveSibling("openssl-kotlin")
-if (localOpenSsl.isDirectory && providers.gradleProperty("netonstream.local").orNull != "false" &&
-    providers.gradleProperty("netonstream.local.openssl").orNull == null) {
-    includeBuild(localOpenSsl)
+// Only assemble the payment fixture when running its contract checks.
+providers.gradleProperty("neton.contractDir").orNull?.let { dir ->
+    include(":downstream-contract", ":downstream-contract:api")
+    project(":downstream-contract").projectDir = file(dir)
+    project(":downstream-contract:api").projectDir = file("$dir/api")
 }

@@ -1,3 +1,6 @@
+import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform) apply false
     alias(libs.plugins.kotlin.serialization) apply false
@@ -16,13 +19,34 @@ run {
     }
 }
 
+val netonVersion = providers.gradleProperty("netonVersion").get()
+
 subprojects {
     group = "com.netonstream.app"
     version = "1.0.0"
 
     if (name == "privchat-service-client") repositories { mavenCentral() }
 
+    // Standalone modules still add the source build's libenv. Published posixenv KLIBs embed it.
+    afterEvaluate {
+        extensions.findByType<KotlinMultiplatformExtension>()?.targets
+            ?.withType<KotlinNativeTarget>()?.configureEach {
+                binaries.configureEach {
+                    val sourcePaths = linkerOpts.filter {
+                        it.startsWith("-L") && "/neton-core/build/nativeInterop/" in it.replace('\\', '/')
+                    }
+                    if (sourcePaths.isNotEmpty()) linkerOpts.removeAll(sourcePaths + "-lenv")
+                }
+            }
+    }
+
     configurations.configureEach {
+        // Include processor classpaths, which do not inherit commonMain BOM constraints.
+        resolutionStrategy.eachDependency {
+            if (requested.group == "com.netonstream" && (requested.name == "neton" || requested.name.startsWith("neton-"))) {
+                useVersion(netonVersion)
+            }
+        }
         resolutionStrategy.dependencySubstitution {
             substitute(module("com.netonstream.app:application-contract")).using(project(":application-contract"))
             if (rootProject.findProject(":privchat-service-client") != null) {

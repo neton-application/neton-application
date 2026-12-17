@@ -8,10 +8,10 @@ repositories { mavenCentral() }
 kotlin {
     macosArm64()
     sourceSets.commonMain.dependencies {
-        api(project(":neton-core"))
-        implementation(project(":neton-http"))
-        implementation(project(":neton-durable"))
+        api("com.netonstream:neton-core")
+        implementation("com.netonstream:neton-http")
+        implementation("com.netonstream:neton-durable")
         implementation(libs.kotlinx.serialization.json)
     }
 }
-dependencies { add("kspMacosArm64", project(":neton-ksp")) }
+dependencies { add("kspMacosArm64", "com.netonstream:neton-ksp") }

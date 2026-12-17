@@ -1,19 +1,13 @@
 # 由 scripts/ci/update-dependency-lock.sh 生成，勿手改。格式：<仓库> <路径> <提交号>
-netonframework/neton                                 Neton/neton                                          5d4b83a267ea97338c50030d15c53832140fa1c5
-netonframework/io                                    Neton/io                                             ac604b5f86fa4187e1d4c25905641acb2f0aba4e
-netonframework/http                                  Neton/http                                           6052cbbdca4f7ec5e6746036dd55dd3dff8b4af8
-netonframework/tls                                   Neton/tls                                            d518c79e7374f76d3dbe95c457db0de570f648c4
-netonframework/websocket                             Neton/websocket                                      92b8d56a4ae3d2033c79eb07be3d878c2ba76d3f
+netonframework/neton                                 Neton/neton                                          a92a21b40033a1a5f434f48ea8d7515a8224c9b1
 netonframework/geolite4k                             Neton/geolite4k                                      a9bfe0b00e1969766d94465ed095eebc514bbf35
 neton-application/neton-application-contract         Neton/neton-application-contract                     4ce89d8ce1dcf19af46f46cad02e6c95bc0824a9
-neton-application/neton-application-module-system    Neton/neton-application-module-system                8169083e0e98eb1dd9be47a5244c39bcbc3c7bb5
+neton-application/neton-application-module-system    Neton/neton-application-module-system                2a02d7473e242c74cc6d455cffaa7a1ab6ea134d
 neton-application/neton-application-module-infra     Neton/neton-application-module-infra                 652dfbedef7674f9086efc5d871940fca4716092
-neton-application/neton-application-module-account   Neton/neton-application-module-account               8ea85b4988eda99c601a9bd89470a7e36326daed
+neton-application/neton-application-module-account   Neton/neton-application-module-account               48e7c3e59f35de52735eccb1c42aa956a2d5a942
 neton-application/neton-application-module-member    Neton/neton-application-module-member                6525b01eee86c941e4eb66914e5f9a2f3944f768
 neton-application/neton-application-module-payment   Neton/neton-application-module-payment               784cd22293007e9365b19a2d6fd735143714ebf1
 neton-application/neton-application-module-platform  Neton/neton-application-module-platform              f40e17422d7e1049527f3e60c2c9a735569bc500
 neton-application/neton-application-module-cs        Neton/neton-application-module-cs                    1cdba28a2846054dce7c119963e87c17138060f9
 privchat/privchat-service-client                     privchat/privchat-service-client                     34d82cd2f8ac8bea7141a4d12950d173b73747d3
-netonframework/openssl-kotlin                        Neton/openssl-kotlin                                 3015bdba4c450ad08173b580ffacc3ed47d85c9f
-zoujiaqing/msgtrans-kotlin                           Neton/msgtrans-kotlin                                0876b2e5685e615aa6a2607bc30e119a6bb0c7f1
 neton-application/neton-application-module-pulse     Neton/neton-application-module-pulse                 d214a7a11ce976e7a5decd97254e5e099d2264a6

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Build from the Neton checkout and isolate both sides in a temporary, loopback-only cluster.
+# Build with the application dependency pins and isolate both sides in a temporary, loopback-only cluster.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 neton=$(cd "${1:?provide the Neton framework checkout}" && pwd)
 shift
-cd "$neton"
+cd "$here/../.."
 ./gradlew -Pneton.contractDir="$here" -Pneton.database.driver=postgres \
   :downstream-contract:linkDebugExecutableMacosArm64 "$@"
 

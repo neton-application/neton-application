@@ -3,10 +3,10 @@
 在 macOS ARM64 上使用 JDK 17、Xcode、Python 3 和 PostgreSQL 17 命令行工具。先把 PostgreSQL 的 bin 目录加入 PATH。在应用仓库根目录运行，参数指向包含类型化配置、HTTP 和事件支持的 Neton 源码。
 
 ```bash
-tests/typed/check.sh ~/projects/Neton/neton -Pnetonstream.local=false
+tests/typed/check.sh ~/projects/Neton/neton
 ```
 
-脚本使用框架的 Gradle wrapper 和 KSP，按需装配本目录为 downstream-contract。Gradle 只复制同级 neton-application-module-payment 中的 MoneyMessageDelivery.kt、RedPacketOrder.kt 和 MoneyTransferOrder.kt 参与编译。没有替换发行版 dependencies.lock，没有装配生产支付服务。临时 PostgreSQL 实例仅监听回环地址，结束时销毁。
+脚本使用应用的 Gradle wrapper 和 Maven Central 发布的 Neton 及 KSP，框架检出仅提供测试工具和 SQL，按需装配本目录为 downstream-contract。Gradle 只复制同级 neton-application-module-payment 中的 MoneyMessageDelivery.kt、RedPacketOrder.kt 和 MoneyTransferOrder.kt 参与编译。没有替换发行版 dependencies.lock，没有装配生产支付服务。临时 PostgreSQL 实例仅监听回环地址，结束时销毁。
 
 - 发送端加载支付 V001 及 Durable Outbox，接收端加载 COMMITTED Inbox。测试写入两条待处理通知，复用 moneyDeliveryOf 判断红包和转账状态。
 - 测试服务使用回环静态发现地址和内存版 ExternalConfigSource。通过实际 HTTP 访问查询路由。验证错误配置不替换旧版本、正确版本恢复及操作快照保持一致。
@@ -23,7 +23,7 @@ api 子模块提供事件、配置和查询类型。Payment 使用普通 Kotlin 
 
 ## 如何定位失败
 
-本轮使用 [Neton a7a90315](https://github.com/netonframework/neton/commit/a7a903153a81a6d7ab13d5f1b82c869fee005b17)。将支付模块检出到应用仓库的同级目录。先确认当前用户可以运行 initdb 和 pg_ctl。验收成功时进程退出码为 0，日志包含下行。
+本轮使用 [Neton 1.2.0-beta.1](https://github.com/netonframework/neton/tree/v1.2.0-beta.1)。将支付模块检出到应用仓库的同级目录。先确认当前用户可以运行 initdb 和 pg_ctl。验收成功时进程退出码为 0，日志包含下行。
 
 ```text
 PASS delivery policy, discovered payment queries, transactional publish, rollback and replay
@@ -44,8 +44,8 @@ PASS delivery policy, discovered payment queries, transactional publish, rollbac
 从应用仓库根目录运行，PostgreSQL 工具还需包含 pg_dump 和 pg_restore。默认不设置 EVENT_TEST 时继续覆盖旧模式。
 
 ```bash
-EVENT_TEST=reusable tests/typed/check.sh ~/projects/Neton/neton -Pnetonstream.local=false
-EVENT_TEST=capacity tests/typed/check.sh ~/projects/Neton/neton -Pnetonstream.local=false
+EVENT_TEST=reusable tests/typed/check.sh ~/projects/Neton/neton
+EVENT_TEST=capacity tests/typed/check.sh ~/projects/Neton/neton
 ```
 
 reusable 启用 V079 和 V084。原来的支付验收完成后，检查过期键与异载荷冲突，停写封存、完整迁库并在新代际重试。还会从同一份备份建立只能核对、不能写入的隔离副本。负向测试预期会输出 PostgreSQL 拒绝信息，以退出码和 PASS 断言为准。
@@ -54,7 +54,7 @@ capacity 在此基础上用独立 Native 进程分十批发布一万笔双目标
 
 ## DOC-05 支付契约验收
 
-在 macOS ARM64 上设置 `DOC_TEST=1` 再运行 `bash tests/typed/check.sh /path/to/neton -Pnetonstream.local=false`。除原有 PostgreSQL 测试外，还需 npm 和 Node。可设置 `NETON_SCALAR_ARCHIVE` 指向预下载的 Scalar 1.88.0 npm 压缩包。Redocly 2.84.0 和 TypeScript 5.9.3 使用 npm 缓存或按需获取。
+在 macOS ARM64 上设置 `DOC_TEST=1` 再运行 `bash tests/typed/check.sh /path/to/neton`。除原有 PostgreSQL 测试外，还需 npm 和 Node。可设置 `NETON_SCALAR_ARCHIVE` 指向预下载的 Scalar 1.88.0 npm 压缩包。Redocly 2.84.0 和 TypeScript 5.9.3 使用 npm 缓存或按需获取。
 
 `export` 模式从生成的 Controller 注册表输出两行 JSON，不启动数据库和 HTTP。`docs` 模式使用同一注册表、构造器注入的 DbContext 和支付模块真实的 moneyDeliveryOf。只在临时数据库写入测试数据。测试核对单笔、批量、重复 Query、缺参和格式错误，检查隐藏接口仍能运行，并逐字节比较静态和在线 JSON。生产、未知和缺省环境不会注册文档入口。此 Controller 只在验收工程中使用，未发布为生产支付 API。
 

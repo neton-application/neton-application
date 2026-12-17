@@ -26,11 +26,6 @@ kotlin {
                 }
             }
         }
-        val coreInterop = rootProject.file("../neton/neton-core/build/nativeInterop/${target.name}").absolutePath
-        target.binaries.forEach { binary ->
-            binary.linkerOpts.add("-L$coreInterop")
-            binary.linkerOpts.add("-lenv")
-        }
     }
 
     sourceSets {
@@ -130,17 +125,6 @@ tasks.matching { it.name.matches(Regex("compileKotlin(MacosArm64|LinuxX64|LinuxA
 }
 tasks.matching { it.name.matches(Regex("kspKotlin(MacosArm64|LinuxX64|LinuxArm64|MingwX64)")) && it.name != kspHostTask }.configureEach {
     dependsOn(kspHostTask)
-}
-
-tasks.matching { it.name.startsWith("linkDebugExecutable") || it.name.startsWith("linkWebsocketAuthAcceptanceDebugExecutable") }.configureEach {
-    val targetName = when {
-        name.contains("MacosArm64") -> "MacosArm64"
-        name.contains("LinuxX64") -> "LinuxX64"
-        name.contains("LinuxArm64") -> "LinuxArm64"
-        name.contains("MingwX64") -> "MingwX64"
-        else -> return@configureEach
-    }
-    dependsOn(gradle.includedBuild("neton").task(":neton-core:archivePosixEnv$targetName"))
 }
 
 // SQL embed (2026-06-01 DB-MIG embed refactor):

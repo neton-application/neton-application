@@ -17,7 +17,7 @@
 | 项目 | 选型 |
 |------|------|
 | 语言 | Kotlin 2.5.0 (Multiplatform) |
-| 框架 | Neton 1.0.0-beta1 |
+| 框架 | Neton 1.2.0-beta.1 |
 | 编译 | Kotlin/Native → 原生二进制（`application.kexe`） |
 | 数据库 | **仅 PostgreSQL** |
 | 缓存 / 限流 / 验证码 | Redis |
@@ -48,17 +48,13 @@
 
 工作区布局（`settings.gradle.kts` 中的相对路径按此布局编写）：
 
+Gradle 从 Maven Central 解析 Neton、KSP 处理器和协议库。`gradle.properties` 的 `netonVersion` 统一指定框架版本。`scripts/ci/dependencies.lock` 锁定同版本的 Neton 仓库，仅用于 SQL 嵌入脚本和契约测试工具。
+
 ```
 projects/
 ├── Neton/
-│   ├── neton/                               # 框架
-│   ├── geolite4k/
-│   ├── io/
-│   ├── http/
-│   ├── tls/
-│   ├── websocket/
-│   ├── msgtrans-kotlin/
-│   └── openssl-kotlin/
+│   ├── neton/    # v1.2.0-beta.1 (SQL & test helpers)
+│   └── geolite4k/
 ├── neton-application/
 │   ├── neton -> ../Neton/neton
 │   ├── geolite4k -> ../Neton/geolite4k
@@ -284,7 +280,7 @@ CORS 在 `Main.kt` 的 `http { cors { … } }` 中配置，开发期默认放开
 
 ## 测试
 
-[支付交付契约验收](tests/typed/README.md) 用本地 Neton 源码验证服务查询、配置更新、历史与统计独立投递。测试使用隔离数据库，保留生产依赖锁和通知 worker。
+[支付交付契约验收](tests/typed/README.md) 用 Maven Central 发布版验证服务查询、配置更新、历史与统计独立投递。测试使用隔离数据库，保留生产依赖锁和通知 worker。
 
 ```bash
 # 模块单元测试

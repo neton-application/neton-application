@@ -25,7 +25,7 @@ and acceptance tests are still required.
 | Component | Choice |
 |-----------|--------|
 | Language | Kotlin 2.5.0 (Multiplatform) |
-| Framework | Neton 1.0.0-beta1 |
+| Framework | Neton 1.2.0-beta.1 |
 | Compilation | Kotlin/Native → native binary (`application.kexe`) |
 | Database | **PostgreSQL only** |
 | Cache / rate limiting / verification codes | Redis |
@@ -56,17 +56,13 @@ Multi-repo + Gradle Composite Build. One repository per module; this distributio
 
 Workspace layout (paths in `settings.gradle.kts` are relative to it):
 
+Gradle resolves Neton, KSP and the protocol libraries from Maven Central. `netonVersion` in `gradle.properties` selects the framework version. The Neton checkout pinned in `scripts/ci/dependencies.lock` provides the SQL embedding script and contract test helpers.
+
 ```
 projects/
 ├── Neton/
-│   ├── neton/                               # Framework
-│   ├── geolite4k/
-│   ├── io/
-│   ├── http/
-│   ├── tls/
-│   ├── websocket/
-│   ├── msgtrans-kotlin/
-│   └── openssl-kotlin/
+│   ├── neton/    # v1.2.0-beta.1 (SQL & test helpers)
+│   └── geolite4k/
 ├── neton-application/
 │   ├── neton -> ../Neton/neton
 │   ├── geolite4k -> ../Neton/geolite4k
@@ -292,7 +288,7 @@ CORS is configured in `Main.kt` (`http { cors { … } }`) and allows all origins
 
 ## Testing
 
-Run the [payment delivery contract](tests/typed/README.md) against a local Neton checkout to check service queries, policy updates and independent history and count projections. This isolated native test leaves the production dependency lock and notification worker unchanged.
+Run the [payment delivery contract](tests/typed/README.md) against the Maven Central release to check service queries, policy updates and independent history and count projections. This isolated native test leaves the production dependency lock and notification worker unchanged.
 
 ```bash
 # Module unit tests
