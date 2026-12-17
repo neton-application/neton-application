@@ -85,9 +85,16 @@ jobs:
             sleep 1
           done
 
+          # The application requires a non-empty password in PostgreSQL URIs.
+          /opt/homebrew/opt/postgresql@16/bin/psql -h 127.0.0.1 -d postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE realmtest LOGIN CREATEDB PASSWORD 'realmtest';"
+
       - name: Run realm and session E2E
         env:
           APP_BIN: ${{ github.workspace }}/bin/application.kexe
+          PGHOST: 127.0.0.1
+          PGUSER: realmtest
+          PGPASSWORD: realmtest
           PATH_PG: /opt/homebrew/opt/postgresql@16/bin
         run: |
           chmod +x "$APP_BIN"
