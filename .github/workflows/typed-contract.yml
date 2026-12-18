@@ -48,6 +48,7 @@ jobs:
       - name: Generate, link, run and observe shutdown
         shell: bash
         env:
+          JAVA_TOOL_OPTIONS: -Dfile.encoding=UTF-8
           PYTHONUTF8: '1'
           DOC_TEST: '1'
           EVENT_TEST: reusable

@@ -56,7 +56,7 @@ capacity 在此基础上用独立 Native 进程分十批发布一万笔双目标
 
 设置 `DOC_TEST=1` 再运行 `bash tests/typed/check.sh /path/to/neton`。除原有 PostgreSQL 测试外，还需 npm 和 Node。可设置 `NETON_SCALAR_ARCHIVE` 指向预下载的 Scalar 1.88.0 npm 压缩包。Redocly 2.84.0 和 TypeScript 5.9.3 使用 npm 缓存或按需获取。
 
-`export` 模式从生成的 Controller 注册表输出两行 JSON，不启动数据库和 HTTP。`docs` 模式使用同一注册表、构造器注入的 DbContext 和支付模块真实的 moneyDeliveryOf。只在临时数据库写入测试数据。测试核对单笔、批量、重复 Query、缺参和格式错误，检查隐藏接口仍能运行，并逐字节比较静态和在线 JSON。生产、未知和缺省环境不会注册文档入口。此 Controller 只在验收工程中使用，未发布为生产支付 API。
+`export` 模式从生成的 Controller 注册表输出两行 JSON，不启动数据库和 HTTP。验收使用 `export --file` 在临时工作目录写入 UTF-8 文件 `export`，避免 Windows 控制台转换中文。`docs` 模式使用同一注册表、构造器注入的 DbContext 和支付模块真实的 moneyDeliveryOf。只在临时数据库写入测试数据。测试核对单笔、批量、重复 Query、缺参和格式错误，检查隐藏接口仍能运行，并逐字节比较静态和在线 JSON。生产、未知和缺省环境不会注册文档入口。此 Controller 只在验收工程中使用，未发布为生产支付 API。
 
 可用 `-PdocKDoc=true` 单独编译并运行 `downstream-contract.kexe export` 核对批量接口的 KDoc 回退。正常验收使用默认关闭的配置。
 

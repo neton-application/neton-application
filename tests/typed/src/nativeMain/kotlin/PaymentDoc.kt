@@ -2,6 +2,10 @@
 
 package contract
 
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.convert
+import kotlinx.cinterop.usePinned
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import logic.moneyDeliveryOf
@@ -56,13 +60,24 @@ class PaymentController(private val paymentDb: DbContext) {
     fun status() = "running"
 }
 
-fun exportPayment() {
+@OptIn(ExperimentalForeignApi::class)
+fun exportPayment(toFile: Boolean) {
     val result = exportDoc(listOf(neton.core.generated.GeneratedInitializer)) {
         title = "typed"
         version = "1.0"
     }
-    println(result.document)
-    println(result.coverage)
+    val output = "${result.document}\n${result.coverage}\n"
+    if (!toFile) return print(output)
+    // Native Windows console encoding must not change the exported UTF-8 contract.
+    val bytes = output.encodeToByteArray()
+    val file = checkNotNull(platform.posix.fopen("export", "wb"))
+    try {
+        bytes.usePinned {
+            check(platform.posix.fwrite(it.addressOf(0), 1u.convert(), bytes.size.convert(), file).toInt() == bytes.size)
+        }
+    } finally {
+        check(platform.posix.fclose(file) == 0)
+    }
 }
 
 fun servePayment(args: Array<String>) {

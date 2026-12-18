@@ -10,6 +10,15 @@ from reference_gate import observe_shutdown, port_open
 @contextmanager
 def server(args, root, env, port, sql, **kwargs):
     windows = sys.platform == "win32"
+    if windows:
+        # Match reference_gate.main when the hosted runner starts without a console.
+        import atexit
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        if not kernel.GetConsoleCP():
+            if not kernel.AllocConsole():
+                raise ctypes.WinError()
+            atexit.register(kernel.FreeConsole)
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if windows else 0
     process = subprocess.Popen(args, cwd=root, env=env, creationflags=flags, **kwargs)
     try:

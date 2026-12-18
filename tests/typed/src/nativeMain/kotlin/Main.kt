@@ -38,7 +38,7 @@ private val writer = OutboxWriter("outbox-fixture", getEnv("WRITER_GENERATION")?
 private val routes = listOf(OutboxFanOutTarget("history.record", "history"), OutboxFanOutTarget("history.count", "history"))
 
 fun main(args: Array<String>) {
-    if (args.firstOrNull() == "export") return exportPayment()
+    if (args.firstOrNull() == "export") return exportPayment(args.getOrNull(1) == "--file")
     if (args.firstOrNull() == "docs") return servePayment(args.drop(1).toTypedArray())
     if (args.singleOrNull() in setOf("capacity", "restored")) {
         runBlocking {
@@ -170,8 +170,8 @@ private suspend fun verify(db: DbContext, target: DbContext, receipts: List<Deli
         check(rows.map { it.string("target_id") } == routes.map { it.targetId }.sorted())
         for (row in rows) {
             check(row.string("delivery_state") == state)
-            val subscription = row.string("target_id")!!
-            val operation = row.string("child")!!
+            val subscription = row.string("target_id")
+            val operation = row.string("child")
             check(children.getOrPut(subscription) { operation } == operation)
             println("PAYMENT_DIAG $state invocation=$id operation=$operation target=$subscription pinned=${pinned.release}")
         }

@@ -20,7 +20,7 @@ def verify_docs(binary, root, env, port, sql):
         subprocess.run(args, cwd=root, check=True, timeout=100)
 
     source = root / "export"
-    source.write_bytes(subprocess.check_output([binary, "export"], cwd=root, timeout=15))
+    subprocess.run([binary, "export", "--file"], cwd=root, check=True, timeout=15)
     archive = os.environ.get("NETON_SCALAR_ARCHIVE")
     # The beta.1 packager calls bare npm, which CreateProcess cannot resolve to npm.cmd.
     # Supply the archive through its existing SHA-256 checked input on every host.
@@ -40,7 +40,8 @@ def verify_docs(binary, root, env, port, sql):
     assert "summary" not in batch and "description" not in batch["parameters"][1]
     assert batch["parameters"][1]["explode"] and batch["parameters"][1]["schema"]["type"] == "array"
     operation = json.loads(raw)["paths"]["/payment/{kind}"]["get"]
-    assert operation["summary"] == "查询投递结果" and operation["tags"] == ["Payment"]
+    assert operation["summary"] == "查询投递结果", ascii(operation["summary"])
+    assert operation["tags"] == ["Payment"], operation["tags"]
     _, ref, details = operation["parameters"]
     assert ref["name"] == "ref_id" and ref["required"] and ref["schema"]["example"] == 1
     assert details["schema"]["default"] is True
