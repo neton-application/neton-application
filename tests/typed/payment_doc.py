@@ -1,16 +1,20 @@
 """Optional DOC-05 acceptance against the actual payment outbox and loopback HTTP."""
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import time
 
+from native_process import server
 from durable_dc03 import request
 from neton_doc import package_doc
 
 
-def verify_docs(binary, root, env, port):
+def verify_docs(binary, root, env, port, sql):
     def run(*args):
+        if args[0] == "npm":
+            args = (shutil.which("npm"), *args[1:])
         subprocess.run(args, cwd=root, check=True, timeout=100)
 
     source = root / "export"
@@ -19,7 +23,7 @@ def verify_docs(binary, root, env, port):
     report = package_doc(source, root, Path(archive) if archive else None)
     assert any(item.get("excluded") == "diagnostic" for item in report["coverage"])
     public = root / "public"
-    (root / "doc-assets").symlink_to(public / "doc-assets")
+    shutil.copytree(public / "doc-assets", root / "doc-assets")
     raw = (public / "openapi.json").read_bytes()
     assert b"internal" not in raw and b"PRIVATE_KDOC" not in raw
     batch = json.loads(raw)["paths"]["/payment/{kind}/batch"]["get"]
@@ -49,8 +53,7 @@ def verify_docs(binary, root, env, port):
             child["NETON_ENV"] = name
         if custom:
             child["DOC_CUSTOM"] = "yes"
-        proc = subprocess.Popen([binary, "docs"], cwd=root, env=child)
-        try:
+        with server([binary, "docs"], root, child, port, sql) as proc:
             for _ in range(200):
                 if proc.poll() is not None:
                     raise RuntimeError("payment server failed to start")
@@ -87,7 +90,4 @@ def verify_docs(binary, root, env, port):
               await assert.rejects(()=>paymentDelivery({path,query:{ref_id:'invalid'}}),
                 error=>error instanceof ApiError && error.status===400);
             """)
-        finally:
-            proc.terminate()
-            proc.wait(timeout=10)
     print("NETON_PAYMENT_DOC_OK")

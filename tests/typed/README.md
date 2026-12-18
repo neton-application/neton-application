@@ -9,7 +9,7 @@ tests/typed/check.sh ~/projects/Neton/neton
 脚本使用应用的 Gradle wrapper 和 Maven Central 发布的 Neton 及 KSP，框架检出仅提供测试工具和 SQL，按需装配本目录为 downstream-contract。Gradle 只复制同级 neton-application-module-payment 中的 MoneyMessageDelivery.kt、RedPacketOrder.kt 和 MoneyTransferOrder.kt 参与编译。没有替换发行版 dependencies.lock，没有装配生产支付服务。临时 PostgreSQL 实例仅监听回环地址，结束时销毁。
 
 - 发送端加载支付 V001 及 Durable Outbox，接收端加载 COMMITTED Inbox。测试写入两条待处理通知，复用 moneyDeliveryOf 判断红包和转账状态。
-- 测试服务使用回环静态发现地址和内存版 ExternalConfigSource。通过实际 HTTP 访问查询路由。验证错误配置不替换旧版本、正确版本恢复及操作快照保持一致。
+- 测试服务使用可切换空结果和回环地址的 ServiceAddressSource和内存版 ExternalConfigSource。通过实际 HTTP 访问查询路由。验证错误配置不替换旧版本、正确版本恢复及操作快照保持一致。
 - 模拟 IM 已回执，事务内更新支付通知并提交交付历史事件。强制回滚一次再提交，验证两者同步。Dispatcher 在进程内传送事件到独立数据库，检查错版、摘要不匹配、消费者写完后抛错、重投及回执复用。
 - 验收不实际划款、投递 IM 卡片或连接 Consul。history 仅为测试投影，不能替代支付账本或原通知 worker。
 
@@ -31,8 +31,8 @@ PASS delivery policy, discovered payment queries, transactional publish, rollbac
 
 | 观察点 | 能判断什么 | 优先核对 |
 | --- | --- | --- |
-| [API](api/src/macosArm64Main/kotlin/Api.kt) 与 [业务类](src/macosArm64Main/kotlin/Contracts.kt) 编译 | 对外协议可跨模块使用，业务方法名可以重构 | KSP 生成的 Spec 和 Event，类级订阅 ID 与方法参数 |
-| [启动与查询](src/macosArm64Main/kotlin/Main.kt) | 真实 HTTP 读取支付状态，配置发布不会改变已开始操作的策略 | 逻辑服务名、两份配置的同版校验、可空返回类型 |
+| [API](api/src/nativeMain/kotlin/Api.kt) 与 [业务类](src/nativeMain/kotlin/Contracts.kt) 编译 | 对外协议可跨模块使用，业务方法名可以重构 | KSP 生成的 Spec 和 Event，类级订阅 ID 与方法参数 |
+| [启动与查询](src/nativeMain/kotlin/Main.kt) | 真实 HTTP 读取支付状态，配置发布不会改变已开始操作的策略 | 逻辑服务名、两份配置的同版校验、可空返回类型 |
 | 支付通知回滚 | 可以安全重试同一次提交 | 业务 SQL 与 publish 是否共用事务，业务键与载荷是否保持一致 |
 | history、counts、delivery_checks | 同一事件可产生两个独立结果，核对事件只写入核对表 | 先核对目标，再核对事件名和版本，消费写入须使用传入的 DbContext |
 | 新提交失败但可重投旧操作 | 活跃额度与历史身份是两种资源 | 区分未压缩条数与累计目标数，禁止清表或换键重试 |
@@ -54,10 +54,21 @@ capacity 在此基础上用独立 Native 进程分十批发布一万笔双目标
 
 ## DOC-05 支付契约验收
 
-在 macOS ARM64 上设置 `DOC_TEST=1` 再运行 `bash tests/typed/check.sh /path/to/neton`。除原有 PostgreSQL 测试外，还需 npm 和 Node。可设置 `NETON_SCALAR_ARCHIVE` 指向预下载的 Scalar 1.88.0 npm 压缩包。Redocly 2.84.0 和 TypeScript 5.9.3 使用 npm 缓存或按需获取。
+设置 `DOC_TEST=1` 再运行 `bash tests/typed/check.sh /path/to/neton`。除原有 PostgreSQL 测试外，还需 npm 和 Node。可设置 `NETON_SCALAR_ARCHIVE` 指向预下载的 Scalar 1.88.0 npm 压缩包。Redocly 2.84.0 和 TypeScript 5.9.3 使用 npm 缓存或按需获取。
 
 `export` 模式从生成的 Controller 注册表输出两行 JSON，不启动数据库和 HTTP。`docs` 模式使用同一注册表、构造器注入的 DbContext 和支付模块真实的 moneyDeliveryOf。只在临时数据库写入测试数据。测试核对单笔、批量、重复 Query、缺参和格式错误，检查隐藏接口仍能运行，并逐字节比较静态和在线 JSON。生产、未知和缺省环境不会注册文档入口。此 Controller 只在验收工程中使用，未发布为生产支付 API。
 
 可用 `-PdocKDoc=true` 单独编译并运行 `downstream-contract.kexe export` 核对批量接口的 KDoc 回退。正常验收使用默认关闭的配置。
 
 运行 `python3 tests/typed/doc_metadata.py /path/to/neton` 可在临时副本验证 KDoc 开关、第三方同名注解、Controller 增删、Gradle 缓存恢复、构造参数与属性说明冲突，以及错误响应类型。不会改写业务源码。
+
+### 跨平台与诊断
+
+同一份 nativeMain 源码按主机选择 macosArm64、linuxX64 或 mingwX64。Linux 和 Windows 的候选命令见 [.github/workflows/typed-contract.yml](../../.github/workflows/typed-contract.yml)，Windows 使用 Git Bash。只检出公开依赖，沿用现有公开 WebSocket 验收构建配置，实际运行 downstream-contract。检查 PostgreSQL 工具在 PATH 中，使用 Python 3.10+。每轮单独初始化回环数据库。
+
+```bash
+DOC_TEST=1 EVENT_TEST=reusable bash tests/typed/check.sh ../neton
+python3 tests/typed/doc_metadata.py ../neton
+```
+
+先拒绝错误配置，再切到 second，发现结果从空恢复到可用。PAYMENT_DIAG 只输出测试状态、版本、逻辑目标和关联 ID。按 fanout_invocation_id 查整组，再按 target_id 对比 READY 与 HANDED_OFF 的 operation_id。脚本逐行校验七条诊断，额外字段也会失败。进程退出沿用 reference_gate，检查退出码、端口和数据库连接。终止清理仅用于异常退出，不能形成通过证据。

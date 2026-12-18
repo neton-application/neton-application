@@ -1,0 +1,57 @@
+name: Payment contract acceptance
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  payment:
+    name: Payment and Durable (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: linuxX64 }
+          - { os: windows-2022, target: mingwX64 }
+    defaults:
+      run:
+        working-directory: Neton/neton-application
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: Neton/neton-application
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Checkout exact public acceptance dependencies
+        shell: bash
+        run: scripts/ci/checkout-dependencies.sh "$(cd ../.. && pwd)" websocket-acceptance
+      - name: Locate PostgreSQL tools
+        if: runner.os == 'Linux'
+        shell: bash
+        run: pg_config --bindir >> "$GITHUB_PATH"
+      - name: Locate PostgreSQL tools on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Add-Content $env:GITHUB_PATH $env:PGBIN
+      - name: Generate, link, run and observe shutdown
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+          DOC_TEST: '1'
+          EVENT_TEST: reusable
+        run: |
+          flags=(-Pneton.publicWebSocketAcceptance=true -Pneton.websocketAuthAcceptance=true -Pnetonstream.local=false --max-workers=2)
+          bash tests/typed/check.sh ../neton "${flags[@]}"
+          python3 tests/typed/doc_metadata.py ../neton "${flags[@]}"

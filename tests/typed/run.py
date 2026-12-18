@@ -3,6 +3,7 @@ import http.client
 import os
 from pathlib import Path
 import socket
+from uuid import UUID
 import subprocess
 import sys
 import tempfile
@@ -11,11 +12,16 @@ import time
 here = Path(__file__).resolve().parent
 neton = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(neton / "tools/ci"))
+from native_process import server
 from durable_dc03 import database, expect, request
 from durable_event_capacity import activate, handoff
 
 payment = here.parents[2] / "neton-application-module-payment"
-binary = here / "build/bin/macosArm64/debugExecutable/downstream-contract.kexe"
+host = {"darwin": "macosArm64", "linux": "linuxX64", "win32": "mingwX64"}[sys.platform]
+suffix = ".exe" if sys.platform == "win32" else ".kexe"
+binary = here / "build/bin" / host / "debugExecutable" / ("downstream-contract" + suffix)
+if not __debug__:
+    raise RuntimeError("contract checks require assertions")
 
 with database("outbox") as (db, sql), database("receiver") as (inbox, target), tempfile.TemporaryDirectory() as work:
     mode = os.environ.get("EVENT_TEST", "legacy")
@@ -45,9 +51,9 @@ with database("outbox") as (db, sql), database("receiver") as (inbox, target), t
     env = dict(os.environ, DB=db, INBOX=inbox, PORT=str(port), WRITER_GENERATION="1" if mode == "legacy" else "2")
     if os.environ.get("DOC_TEST") == "1":
         from payment_doc import verify_docs
-        verify_docs(binary, Path(work), env, port)
-    proc = subprocess.Popen([binary], cwd=work, env=env)
-    try:
+        verify_docs(binary, Path(work), env, port, sql)
+    output = Path(work) / "payment.log"
+    with output.open("wb") as log, server([binary], work, env, port, sql, stdout=log) as proc:
         for _ in range(200):
             if proc.poll() is not None:
                 raise RuntimeError("fixture exited during startup")
@@ -82,10 +88,20 @@ with database("outbox") as (db, sql), database("receiver") as (inbox, target), t
             handoff(sql, 7+extra, 2, verify_restored)
             print("PASS V084 capacity", sql("SELECT * FROM nd_event_capacity"))
         print("PASS delivery policy, discovered payment queries, transactional publish, rollback and replay")
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
+    # Reject extra fields, including accidental request bodies, authorization headers or database URLs.
+    lines = [line for line in output.read_text(encoding="utf-8").splitlines() if line.startswith("PAYMENT_DIAG")]
+    expect(lines[:3], [
+        "PAYMENT_DIAG config_rejected active=first",
+        "PAYMENT_DIAG discovery_empty target=payment active=second",
+        "PAYMENT_DIAG discovery_recovered target=payment active=second",
+    ])
+    expect(len(lines), 7)
+    invocation = UUID(lines[3].split()[2].removeprefix("invocation="))
+    operations = [UUID(line.split()[3].removeprefix("operation=")) for line in lines[3:5]]
+    expect(len(set(operations)), 2)
+    expect(lines[3:], [
+        f"PAYMENT_DIAG {state} invocation={invocation} operation={operation} target={subscription} pinned=first"
+        for state in ("READY", "HANDED_OFF")
+        for operation, subscription in zip(operations, ("history.count", "history.record"))
+    ])
+    print("PASS payment diagnostics and subscription recovery")

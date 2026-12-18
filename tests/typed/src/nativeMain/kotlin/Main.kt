@@ -2,6 +2,7 @@
 
 package contract
 
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 import logic.moneyDeliveryOf
@@ -20,6 +21,7 @@ import neton.routing.routing
 
 private class Releases : ExternalConfigSource {
     @kotlin.concurrent.Volatile var release = "first"
+    @kotlin.concurrent.Volatile var discoverable = false
     val rejected = CompletableDeferred<Unit>()
     override suspend fun currentRelease() = release
     override suspend fun readRelease(release: String) = mapOf(
@@ -68,8 +70,12 @@ fun main(args: Array<String>) {
         }
         externalConfig(releases, setOf("delivery.conf", "window.conf"), 100, 100) {}
         serviceClients {
-            val endpoint = service("payment", "http://payment.test:$port", staticServiceAddresses(IpAddress.parse("127.0.0.1")!!),
+            val addresses = ServiceAddressSource {
+                if (releases.discoverable) listOf(IpAddress.parse("127.0.0.1")!!) else emptyList()
+            }
+            val endpoint = service("payment", "http://payment.test:$port", addresses,
                 OutboundAddressPolicy(setOf(port), setOf("payment.test"), listOf(IpNetwork.parse("127.0.0.1/32"))),
+                directory = ServiceAddressDirectory(addresses, 50.milliseconds, retryDelay = 50.milliseconds),
                 maxAttempts = 2, identity = { "Bearer fixture" })
             bind(Payment(endpoint))
         }
@@ -97,12 +103,24 @@ fun main(args: Array<String>) {
                 releases.release = "bad"
                 withTimeout(5000) { releases.rejected.await() }
                 check(logic.policy.snapshot().release == "first")
+                println("PAYMENT_DIAG config_rejected active=${logic.policy.snapshot().release}")
                 releases.release = "second"
                 withTimeout(5000) { while (logic.policy.snapshot().release != "second") delay(20) }
                 check(logic.policy.current().retentionSeconds == 900L && logic.window.current().acceptSeconds == 60L)
                 check(pinned.get<DeliveryPolicy>().retentionSeconds == 600L && pinned.get<Window>().acceptSeconds == 120L)
                 val api = logic.payment
-                check(api.packet(1) == DeliveryStatus("PROCESSING", null))
+                check(runCatching { api.packet(1) }.exceptionOrNull() is ServiceAddressesUnavailable)
+                println("PAYMENT_DIAG discovery_empty target=payment active=${logic.policy.snapshot().release}")
+                releases.discoverable = true
+                withTimeout(5000) {
+                    while (true) {
+                        try {
+                            check(api.packet(1) == DeliveryStatus("PROCESSING", null))
+                            break
+                        } catch (_: ServiceAddressesUnavailable) { delay(20) }
+                    }
+                }
+                println("PAYMENT_DIAG discovery_recovered target=payment active=${logic.policy.snapshot().release}")
                 check(api.transfer(2) == DeliveryStatus("PROCESSING", null))
                 check(api.lookup("RED_PACKET", 1) == "PROCESSING")
                 check(api.missing() == null)
@@ -145,6 +163,21 @@ private suspend fun verify(db: DbContext, target: DbContext, receipts: List<Deli
     check(db.fetchAll("SELECT 1 FROM nd_outbox").isEmpty())
     check(moneyDeliveryOf(db, first.kind, first.id) == ("PROCESSING" to null))
     val id = publish(first, false)
+    val children = mutableMapOf<String, String>()
+    suspend fun observe(state: String) {
+        val rows = db.fetchAll("""SELECT operation_id::text AS child, target_id, delivery_state FROM nd_outbox
+            WHERE fanout_invocation_id=CAST(:id AS uuid) ORDER BY target_id""", mapOf("id" to id))
+        check(rows.map { it.string("target_id") } == routes.map { it.targetId }.sorted())
+        for (row in rows) {
+            check(row.string("delivery_state") == state)
+            val subscription = row.string("target_id")!!
+            val operation = row.string("child")!!
+            check(children.getOrPut(subscription) { operation } == operation)
+            println("PAYMENT_DIAG $state invocation=$id operation=$operation target=$subscription pinned=${pinned.release}")
+        }
+    }
+    observe("READY")
+    check(children.values.toSet().size == 2)
     val changed = DurableEvents(db, scope, writer, EventRoute(DeliveredEvent, routes.take(1), 60, 900))
     val retries = List(4) { async { db.transaction(changed) { changed.publish(key, first) } } }
     check(retries.awaitAll().all { it == id })
@@ -185,6 +218,7 @@ private suspend fun verify(db: DbContext, target: DbContext, receipts: List<Deli
         withTimeout(10000) {
             while (db.fetchAll("SELECT 1 FROM nd_outbox WHERE delivery_state='HANDED_OFF'").size != 5) delay(50)
         }
+        observe("HANDED_OFF")
         check(target.fetchAll("SELECT ref_id FROM delivery_checks").single().long("ref_id") == first.id)
         println("PASS class subscriptions: two contracts, two targets, transactional rollback and duplicate receipts")
         val rows = target.fetchAll("SELECT * FROM history ORDER BY ref_id")

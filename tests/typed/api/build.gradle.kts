@@ -6,7 +6,16 @@ plugins {
 
 repositories { mavenCentral() }
 kotlin {
-    macosArm64()
+    val host = when (System.getProperty("os.name")) {
+        "Mac OS X" -> macosArm64()
+        "Linux" -> linuxX64()
+        else -> {
+            require(System.getProperty("os.name").startsWith("Windows"))
+            mingwX64()
+        }
+    }
+    project.dependencies.add("ksp" + host.name.replaceFirstChar { it.uppercaseChar() }, "com.netonstream:neton-ksp")
+    host.compilations.getByName("main").defaultSourceSet.kotlin.srcDir("src/nativeMain/kotlin")
     sourceSets.commonMain.dependencies {
         api("com.netonstream:neton-core")
         implementation("com.netonstream:neton-http")
@@ -14,4 +23,3 @@ kotlin {
         implementation(libs.kotlinx.serialization.json)
     }
 }
-dependencies { add("kspMacosArm64", "com.netonstream:neton-ksp") }

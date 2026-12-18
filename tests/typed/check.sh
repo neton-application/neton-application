@@ -5,10 +5,23 @@ here=$(cd "$(dirname "$0")" && pwd)
 neton=$(cd "${1:?provide the Neton framework checkout}" && pwd)
 shift
 cd "$here/../.."
-./gradlew -Pneton.contractDir="$here" -Pneton.database.driver=postgres \
-  :downstream-contract:linkDebugExecutableMacosArm64 "$@"
+case $(uname -s)/$(uname -m) in
+    Darwin/arm64) target=MacosArm64 ;;
+    Linux/x86_64) target=LinuxX64 ;;
+    MINGW*/x86_64) target=MingwX64 ;;
+    *) echo "Unsupported native host" >&2; exit 2 ;;
+esac
+wrapper=./gradlew
+if [[ $target == MingwX64 ]]; then
+    wrapper=./gradlew.bat
+    here=$(cygpath -m "$here")
+    neton=$(cygpath -m "$neton")
+fi
+"$wrapper" -Pneton.contractDir="$here" -Pneton.database.driver=postgres \
+  :downstream-contract:linkDebugExecutable"$target" "$@"
 
 work=$(mktemp -d)
+if [[ $target == MingwX64 ]]; then work=$(cygpath -m "$work"); fi
 export PGHOST=127.0.0.1 PGUSER=neton_gate PGPASSWORD=local-fixture
 PGPORT=$(python3 -c 'import socket
 with socket.socket() as s:
@@ -23,5 +36,7 @@ cleanup() {
 }
 trap cleanup EXIT
 initdb -U "$PGUSER" -D "$work/data" -A trust -E UTF8 --locale=C
-pg_ctl -D "$work/data" -l "$work/log" -o "-h 127.0.0.1 -p $PGPORT -k $work" -w start
+options="-h 127.0.0.1 -p $PGPORT"
+if [[ $target != MingwX64 ]]; then options+=" -k '$work'"; fi
+pg_ctl -D "$work/data" -l "$work/log" -o "$options" -w start
 python3 -B "$here/run.py" "$neton"

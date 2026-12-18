@@ -7,25 +7,29 @@ import tempfile
 
 here = Path(__file__).resolve().parent
 # Retain the checkout argument for compatibility with check.sh callers.
-if len(sys.argv) < 2:
+if not __debug__ or len(sys.argv) < 2:
     raise SystemExit(__doc__)
+
+
+host = {"darwin": "macosArm64", "linux": "linuxX64", "win32": "mingwX64"}[sys.platform]
+task = ":downstream-contract:kspKotlin" + host[0].upper() + host[1:]
 
 
 def check(stage, *options, failure=None):
     result = subprocess.run([
-        "./gradlew", *sys.argv[2:], "-Pneton.database.driver=postgres",
+        here.parents[1] / ("gradlew.bat" if sys.platform == "win32" else "gradlew"), *sys.argv[2:], "-Pneton.database.driver=postgres",
         f"-Pneton.contractDir={project}", "--build-cache", "-Pksp.incremental=true", *options,
-        ":downstream-contract:kspKotlinMacosArm64"
+        task
     ], cwd=here.parents[1], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
     if failure:
         assert result.returncode and failure in result.stdout, result.stdout[-4000:]
         return
     assert result.returncode == 0, result.stdout[-4000:]
-    line = next(line for line in result.stdout.splitlines() if "> Task :downstream-contract:kspKotlinMacosArm64" in line)
+    line = next(line for line in result.stdout.splitlines() if f"> Task {task}" in line)
     print(stage, line, flush=True)
     if stage == "restore":
         assert "FROM-CACHE" in line
-    return (project / "build/generated/ksp/macosArm64/macosArm64Main/kotlin/neton/core/generated/GeneratedInitializer.kt").read_text()
+    return (project / f"build/generated/ksp/{host}/{host}Main/kotlin/neton/core/generated/GeneratedInitializer.kt").read_text()
 
 
 with tempfile.TemporaryDirectory() as work:
@@ -33,8 +37,8 @@ with tempfile.TemporaryDirectory() as work:
     project = root / "application/tests/typed"
     shutil.copytree(here, project, ignore=shutil.ignore_patterns("build", ".gradle", "__pycache__"))
     payment = "neton-application-module-payment"
-    (root / payment).symlink_to(here.parents[2] / payment, target_is_directory=True)
-    src = project / "src/macosArm64Main/kotlin"
+    shutil.copytree(here.parents[2] / payment / "src/commonMain", root / payment / "src/commonMain")
+    src = project / "src/nativeMain/kotlin"
     baseline = check("initial")
     assert "业务编号列表" not in baseline and "消息编号" in baseline
     enabled = check("kdoc", "-PdocKDoc=true")
@@ -56,10 +60,18 @@ class Extra {
     assert "MUST_NOT_LEAK" not in added and "other.Extra" in added and "paymentDelivery" in added
     shutil.rmtree(project / "build")
     assert check("restore") == added
-    extra.unlink()
-    assert check("delete", "--no-build-cache") == baseline
     source = src / "PaymentDoc.kt"
     original = source.read_text()
+    source.write_text(original.replace("消息编号", "回执编号"))
+    edited = check("edit after restore", "--no-build-cache")
+    assert "回执编号" in edited and "消息编号" not in edited and "other.Extra" in edited
+    extra.unlink()
+    deleted = check("delete sibling", "--no-build-cache")
+    assert "other.Extra" not in deleted and "回执编号" in deleted
+    shutil.rmtree(project / "build")
+    assert check("clean comparison", "--no-build-cache") == deleted
+    source.write_text(original)
+    assert check("restore original", "--no-build-cache") == baseline
     source.write_text(original.replace('@ApiField("投递状态")', '@param:ApiField("投递状态") @property:ApiField("冲突")'))
     check("conflict", failure="NETON_DOC_FIELD_CONFLICT")
     source.write_text(original.replace('PaymentDelivery::class)', 'String::class)'))

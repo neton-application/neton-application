@@ -16,7 +16,17 @@ val paymentSources = tasks.register<Sync>("paymentSources") {
 }
 
 kotlin {
-    macosArm64 {
+    val host = when (System.getProperty("os.name")) {
+        "Mac OS X" -> macosArm64()
+        "Linux" -> linuxX64()
+        else -> {
+            require(System.getProperty("os.name").startsWith("Windows"))
+            mingwX64()
+        }
+    }
+    project.dependencies.add("ksp" + host.name.replaceFirstChar { it.uppercaseChar() }, "com.netonstream:neton-ksp")
+    host.compilations.getByName("main").defaultSourceSet.kotlin.srcDir("src/nativeMain/kotlin")
+    host.apply {
         binaries.executable {
             entryPoint = "contract.main"
         }
@@ -34,7 +44,6 @@ kotlin {
         implementation(libs.kotlinx.coroutines.core)
     }
 }
-dependencies { add("kspMacosArm64", "com.netonstream:neton-ksp") }
 ksp {
     arg("neton.application", "true")
     arg("neton.contractMetadata", "true")
