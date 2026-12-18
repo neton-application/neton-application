@@ -8,19 +8,29 @@ import time
 
 from native_process import server
 from durable_dc03 import request
-from neton_doc import package_doc
+from neton_doc import SCALAR, package_doc
 
 
 def verify_docs(binary, root, env, port, sql):
+    npm = shutil.which("npm")
+    if not npm:
+        raise FileNotFoundError("payment document acceptance requires npm")
+
     def run(*args):
-        if args[0] == "npm":
-            args = (shutil.which("npm"), *args[1:])
         subprocess.run(args, cwd=root, check=True, timeout=100)
 
     source = root / "export"
     source.write_bytes(subprocess.check_output([binary, "export"], cwd=root, timeout=15))
     archive = os.environ.get("NETON_SCALAR_ARCHIVE")
-    report = package_doc(source, root, Path(archive) if archive else None)
+    # The beta.1 packager calls bare npm, which CreateProcess cannot resolve to npm.cmd.
+    # Supply the archive through its existing SHA-256 checked input on every host.
+    if not archive:
+        name = subprocess.check_output(
+            [npm, "pack", "--silent", "--ignore-scripts", "@scalar/api-reference@" + SCALAR],
+            cwd=root, text=True, timeout=100,
+        ).strip()
+        archive = root / name
+    report = package_doc(source, root, Path(archive))
     assert any(item.get("excluded") == "diagnostic" for item in report["coverage"])
     public = root / "public"
     shutil.copytree(public / "doc-assets", root / "doc-assets")
@@ -40,11 +50,11 @@ def verify_docs(binary, root, env, port, sql):
     data = response["content"]["application/json"]["schema"]["properties"]["data"]
     assert data["description"] == "支付消息投递结果"
     assert data["properties"]["message_id"]["description"] == "消息编号"
-    cli = ["npm", "exec", "--yes", "--package=@redocly/cli@2.84.0", "--", "redocly"]
+    cli = [npm, "exec", "--yes", "--package=@redocly/cli@2.84.0", "--", "redocly"]
     run(*cli, "lint", "public/openapi.json", "--extends=spec")
     run(*cli, "generate-client", "public/openapi.json", "--output=client.ts",
         f"--server-url=http://127.0.0.1:{port}")
-    run("npm", "exec", "--yes", "--package=typescript@5.9.3", "--", "tsc", "--strict",
+    run(npm, "exec", "--yes", "--package=typescript@5.9.3", "--", "tsc", "--strict",
         "--noEmitOnError", "--target", "es2022", "--module", "es2022", "--outDir", "compiled", "client.ts")
     clean = {k: v for k, v in env.items() if k not in {"NETON_ENV", "ENV", "NODE_ENV", "DOC_CUSTOM"}}
     for name, custom in [(None, False), ("prod", False), ("unknown", False), ("dev", True), ("dev", False)]:
