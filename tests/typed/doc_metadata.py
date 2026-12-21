@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory() as work:
     root = Path(work)
     project = root / "application/tests/typed"
     shutil.copytree(here, project, ignore=shutil.ignore_patterns("build", ".gradle", "__pycache__"))
-    payment = "neton-application-module-payment"
+    payment = "neton-application-module-finance"
     shutil.copytree(here.parents[2] / payment / "src/commonMain", root / payment / "src/commonMain")
     src = project / "src/nativeMain/kotlin"
     baseline = check("initial")

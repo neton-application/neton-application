@@ -8,7 +8,7 @@ neton-application/neton-application-module-system    Neton/neton-application-mod
 neton-application/neton-application-module-infra     Neton/neton-application-module-infra
 neton-application/neton-application-module-account   Neton/neton-application-module-account
 neton-application/neton-application-module-member    Neton/neton-application-module-member
-neton-application/neton-application-module-payment   Neton/neton-application-module-payment
+neton-application/neton-application-module-finance   Neton/neton-application-module-finance
 neton-application/neton-application-module-platform  Neton/neton-application-module-platform
 neton-application/neton-application-module-cs        Neton/neton-application-module-cs
 privchat/privchat-service-client                  privchat/privchat-service-client

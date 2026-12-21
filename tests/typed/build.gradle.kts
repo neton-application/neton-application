@@ -7,7 +7,7 @@ plugins {
 repositories { mavenCentral() }
 
 // Compile the actual payment query and its DTO dependencies, without changing distribution pins.
-val payment = projectDir.resolve("../../../neton-application-module-payment/src/commonMain/kotlin")
+val payment = projectDir.resolve("../../../neton-application-module-finance/src/commonMain/kotlin")
 val paymentSources = tasks.register<Sync>("paymentSources") {
     from(payment) {
         include("logic/MoneyMessageDelivery.kt", "model/MoneyTransferOrder.kt", "model/RedPacketOrder.kt")

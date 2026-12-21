@@ -47,7 +47,7 @@ Multi-repo + Gradle Composite Build. One repository per module; this distributio
 | `neton-application-module-infra` | Files, scheduled jobs, API logs, Redis monitoring, domain events |
 | `neton-application-module-account` | End-user accounts: registration/login, profile, mobile/email/password, account sessions |
 | `neton-application-module-member` | Member growth: levels, points, check-in, invites, addresses, groups/tags (depends on account) |
-| `neton-application-module-payment` | Payment: channels, orders, refunds, wallets, transfers, withdrawals, bank cards |
+| `neton-application-module-finance` | Finance: channels, orders, refunds, wallets, transfers, withdrawals, bank cards |
 | `neton-application-module-platform` | Open platform: clients, API catalog, billing, call logs and statistics |
 | `neton-application-module-pulse` | PulseKit event ingestion, analytics and alerts |
 | `neton-application-module-cs` | Customer service (talks to PrivChat via `privchat-service-client`) |
@@ -72,7 +72,7 @@ projects/
 │   ├── neton-application-module-infra/
 │   ├── neton-application-module-account/
 │   ├── neton-application-module-member/
-│   ├── neton-application-module-payment/
+│   ├── neton-application-module-finance/
 │   ├── neton-application-module-platform/
 │   ├── neton-application-module-pulse/
 │   ├── neton-application-module-cs/
@@ -131,10 +131,10 @@ application
 ├── module-infra         ← system
 ├── module-account       ← system, infra
 ├── module-member        ← account
-├── module-payment       ← system, account
+├── module-finance       ← system, infra, account
 ├── module-platform      ← system
 ├── module-pulse         ← system
-└── module-cs            ← account, payment
+└── module-cs            ← account, finance
 ```
 
 The module list has a single source: `ksp { arg("neton.modules", ...) }` in `application/build.gradle.kts`. It drives the `migrate` command, the startup precheck and the server.

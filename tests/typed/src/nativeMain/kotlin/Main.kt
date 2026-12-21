@@ -147,7 +147,7 @@ private suspend fun verify(db: DbContext, target: DbContext, receipts: List<Deli
         val key = event.kind + "-" + event.id
         // Simulate a worker confirming an IM receipt. Never send a second card.
         val updated = execute("""
-            UPDATE pay_money_message_notification_outbox SET status=1, server_message_id=:message
+            UPDATE finance_money_message_notification_outbox SET status=1, server_message_id=:message
             WHERE ref_type=:kind AND ref_id=:id AND status=0
         """.trimIndent(), mapOf("kind" to event.kind, "id" to event.id, "message" to event.messageId.toLong()))
         check(updated == 1L)

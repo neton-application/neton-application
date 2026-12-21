@@ -39,7 +39,7 @@
 | `neton-application-module-infra` | 文件、定时任务、API 日志、Redis 监控、领域事件 |
 | `neton-application-module-account` | 终端用户账号：注册登录、资料、手机 / 邮箱 / 密码、账号会话 |
 | `neton-application-module-member` | 会员成长：等级、积分、签到、邀请、收货地址、分组标签（依赖 account） |
-| `neton-application-module-payment` | 支付：渠道、订单、退款、钱包、转账、提现、银行卡 |
+| `neton-application-module-finance` | 财务：渠道、订单、退款、钱包、转账、提现、银行卡 |
 | `neton-application-module-platform` | 开放平台：客户端、API 目录、计费、调用日志与统计 |
 | `neton-application-module-pulse` | PulseKit 事件接入、分析与告警 |
 | `neton-application-module-cs` | 客服（经 `privchat-service-client` 接入 PrivChat） |
@@ -64,7 +64,7 @@ projects/
 │   ├── neton-application-module-infra/
 │   ├── neton-application-module-account/
 │   ├── neton-application-module-member/
-│   ├── neton-application-module-payment/
+│   ├── neton-application-module-finance/
 │   ├── neton-application-module-platform/
 │   ├── neton-application-module-pulse/
 │   ├── neton-application-module-cs/
@@ -123,10 +123,10 @@ application
 ├── module-infra         ← system
 ├── module-account       ← system、infra
 ├── module-member        ← account
-├── module-payment       ← system、account
+├── module-finance       ← system、infra、account
 ├── module-platform      ← system
 ├── module-pulse         ← system
-└── module-cs            ← account、payment
+└── module-cs            ← account、finance
 ```
 
 模块列表只有一个来源：`application/build.gradle.kts` 中的 `ksp { arg("neton.modules", ...) }`，`migrate` 命令、启动预检与服务启动共用它。

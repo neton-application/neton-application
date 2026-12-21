@@ -47,7 +47,7 @@ kotlin {
                 // privchat-application 产品发行版 fork 加回。
                 implementation(project(":module-account"))
                 implementation(project(":module-member"))
-                implementation(project(":module-payment"))
+                implementation(project(":module-finance"))
                 implementation(project(":module-platform"))
                 if (pulseEnabled) implementation(project(":module-pulse"))
                 if (!publicWebSocketAcceptance.get()) implementation(project(":module-cs"))
@@ -85,7 +85,7 @@ dependencies {
 // 子命令 / startup precheck / serve modules(...) 三处共用，不再手写模块列表。
 // 顺序 = 声明顺序（Neton.run 内部仍按 dependsOn 拓扑排序兜底）。
 ksp {
-    val modules = mutableListOf("system", "infra", "account", "member", "payment", "platform")
+    val modules = mutableListOf("system", "infra", "account", "member", "finance", "platform")
     if (!publicWebSocketAcceptance.get()) modules += "cs"
     if (pulseEnabled) modules += "pulse"
     arg("neton.modules", modules.joinToString(","))

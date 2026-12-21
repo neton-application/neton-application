@@ -16,7 +16,7 @@ from native_process import server
 from durable_dc03 import database, expect, request
 from durable_event_capacity import activate, handoff
 
-payment = here.parents[2] / "neton-application-module-payment"
+finance = here.parents[2] / "neton-application-module-finance"
 host = {"darwin": "macosArm64", "linux": "linuxX64", "win32": "mingwX64"}[sys.platform]
 suffix = ".exe" if sys.platform == "win32" else ".kexe"
 binary = here / "build/bin" / host / "debugExecutable" / ("downstream-contract" + suffix)
@@ -33,8 +33,11 @@ with database("outbox") as (db, sql), database("receiver") as (inbox, target), t
         for version in ("V079", "V084"):
             sql(next(schema.glob(version + "__*.sql")).read_text())
         activate(sql, sql("SELECT nd_event_seal()"), 2)
-    sql((payment / "sql/postgresql/V001__schema.sql").read_text())
-    sql("""INSERT INTO pay_money_message_notification_outbox
+    sql((finance / "sql/postgresql/V001__schema.sql").read_text())
+    sql((finance / "sql/postgresql/V003__consumption_balance.sql").read_text())
+    sql("CREATE TABLE system_menus (name text, updated_at bigint, parent_id bigint, type int, path text)")
+    sql((finance / "sql/postgresql/V006__finance_tables.sql").read_text())
+    sql("""INSERT INTO finance_money_message_notification_outbox
         (id,event_type,payload_json,ref_type,ref_id,status) VALUES
         (1,'RED_PACKET_CARD','{}','RED_PACKET',1,0),
         (2,'MONEY_TRANSFER_CARD','{}','MONEY_TRANSFER',2,0)""")
