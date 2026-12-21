@@ -6,7 +6,7 @@ neton-application/neton-application-module-system    Neton/neton-application-mod
 neton-application/neton-application-module-infra     Neton/neton-application-module-infra                 652dfbedef7674f9086efc5d871940fca4716092
 neton-application/neton-application-module-account   Neton/neton-application-module-account               48e7c3e59f35de52735eccb1c42aa956a2d5a942
 neton-application/neton-application-module-member    Neton/neton-application-module-member                6525b01eee86c941e4eb66914e5f9a2f3944f768
-neton-application/neton-application-module-finance   Neton/neton-application-module-finance               484644127ac0b73bd25498c3320dd3297ce3b1fc
+neton-application/neton-application-module-finance   Neton/neton-application-module-finance               298a6828c4b05bad7d286efdd3a8a6a8af531bcb
 neton-application/neton-application-module-platform  Neton/neton-application-module-platform              f40e17422d7e1049527f3e60c2c9a735569bc500
 neton-application/neton-application-module-cs        Neton/neton-application-module-cs                    70785d57a4b34177be753341f02ee0eebc5e4ca5
 privchat/privchat-service-client                     privchat/privchat-service-client                     34d82cd2f8ac8bea7141a4d12950d173b73747d3
