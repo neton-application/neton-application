@@ -29,6 +29,16 @@ data class PaymentDelivery(
     @SerialName("message_id") @ApiField("消息编号") val messageId: String?,
 )
 
+@Serializable
+data class ReceiptContext(
+    val state: String,
+    val channel: String,
+    val locale: String?,
+    val view: String,
+    val note: String?,
+    @kotlinx.serialization.Transient val internalOnly: String = "MUST_NOT_LEAK",
+)
+
 @ApiTag("Payment", "支付")
 @Controller("/payment")
 class PaymentController(private val paymentDb: DbContext) {
@@ -54,6 +64,19 @@ class PaymentController(private val paymentDb: DbContext) {
     @ApiOperation(id = "batchDelivery")
     suspend fun batch(@PathVariable kind: String, @Query ids: List<Long>): List<PaymentDelivery> =
         ids.map { delivery(kind, it) }
+
+    @Deprecated("Fixture for existing receipt consumers")
+    @Get("/{kind}/receipt/{id}")
+    @ApiOperation(id = "receiptContext")
+    @ApiResponse(400, "缺少视图或编号无效")
+    suspend fun receipt(
+        @PathVariable kind: String,
+        @PathVariable id: Long,
+        @Header("X-Channel") channel: String,
+        @Header("X-Locale") locale: String?,
+        @Cookie("view") view: String,
+        @Query note: String?,
+    ) = ReceiptContext(delivery(kind, id).state, channel, locale, view, note)
 
     @ApiHidden("diagnostic")
     @Get("/internal/status")

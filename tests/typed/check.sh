@@ -17,8 +17,13 @@ if [[ $target == MingwX64 ]]; then
     here=$(cygpath -m "$here")
     neton=$(cygpath -m "$neton")
 fi
-"$wrapper" -Pneton.contractDir="$here" -Pneton.database.driver=postgres \
-  :downstream-contract:linkDebugExecutable"$target" "$@"
+if [[ ${PAYMENT_COST:-0} == 1 ]]; then
+    [[ $target != MingwX64 ]] || exit 2
+    python3 -B "$here/cost.py" build "$neton" "$@"
+else
+    "$wrapper" -Pneton.contractDir="$here" -Pneton.database.driver=postgres \
+      :downstream-contract:linkDebugExecutable"$target" "$@"
+fi
 
 work=$(mktemp -d)
 if [[ $target == MingwX64 ]]; then work=$(cygpath -m "$work"); fi
@@ -39,4 +44,8 @@ initdb -U "$PGUSER" -D "$work/data" -A trust -E UTF8 --locale=C
 options="-h 127.0.0.1 -p $PGPORT"
 if [[ $target != MingwX64 ]]; then options+=" -k '$work'"; fi
 pg_ctl -D "$work/data" -l "$work/log" -o "$options" -w start
-python3 -B "$here/run.py" "$neton"
+if [[ ${PAYMENT_COST:-0} == 1 ]]; then
+    python3 -B "$here/cost.py" run "$neton"
+else
+    python3 -B "$here/run.py" "$neton"
+fi

@@ -15,6 +15,9 @@ val paymentSources = tasks.register<Sync>("paymentSources") {
     into(layout.buildDirectory.dir("payment"))
 }
 
+val costMode = providers.gradleProperty("payment.cost").orNull
+require(costMode == null || costMode in setOf("base", "ws", "typed"))
+
 kotlin {
     val host = when (System.getProperty("os.name")) {
         "Mac OS X" -> macosArm64()
@@ -25,7 +28,10 @@ kotlin {
         }
     }
     project.dependencies.add("ksp" + host.name.replaceFirstChar { it.uppercaseChar() }, "com.netonstream:neton-ksp")
-    host.compilations.getByName("main").defaultSourceSet.kotlin.srcDir("src/nativeMain/kotlin")
+    host.compilations.getByName("main").defaultSourceSet.kotlin.apply {
+        if (costMode == null) srcDir("src/nativeMain/kotlin")
+        else srcDirs("cost/common", "cost/$costMode")
+    }
     host.apply {
         binaries.executable {
             entryPoint = "contract.main"
@@ -37,7 +43,8 @@ kotlin {
         implementation("com.netonstream:neton-core")
         implementation("com.netonstream:neton-routing")
         implementation("com.netonstream:neton-http")
-        implementation("com.netonstream:neton-doc")
+        if (costMode == null) implementation("com.netonstream:neton-doc")
+        if (costMode == "ws") implementation("com.netonstream:neton-websocket")
         implementation("com.netonstream:neton-database")
         implementation("com.netonstream:neton-durable")
         implementation(libs.kotlinx.serialization.json)

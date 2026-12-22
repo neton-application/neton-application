@@ -1,4 +1,5 @@
 """Optional DOC-05 acceptance against the actual payment outbox and loopback HTTP."""
+import http.client
 import json
 import os
 import shutil
@@ -9,6 +10,41 @@ import time
 from native_process import server
 from durable_dc03 import request
 from neton_doc import SCALAR, package_doc
+
+
+def verify_receipt(port, raw):
+    op = json.loads(raw)["paths"]["/payment/{kind}/receipt/{id}"]["get"]
+    assert op["deprecated"] and "400" in op["responses"]
+    assert b"internalOnly" not in raw and b"MUST_NOT_LEAK" not in raw
+    assert [(x["in"], x["name"], x.get("required", False)) for x in op["parameters"]] == [
+        ("path", "kind", True), ("path", "id", True), ("header", "X-Channel", False),
+        ("header", "X-Locale", False), ("cookie", "view", True), ("query", "note", False),
+    ]
+    cases = [
+        ("", [], None),
+        ("", [("Cookie", "view=short")], ("", None, "short", None)),
+        ("?note=", [("X-Locale", ""), ("Cookie", "view=")], ("", "", "", None)),
+        ("?note=%20&note=next", [("Cookie", "view=normal")], ("", None, "normal", None)),
+        ("?note=a&note=b", [("x-channel", "a"), ("X-Channel", "b"), ("Cookie", "view=x; view=y")],
+         ("a", None, "y", "a")),
+    ]
+    for query, headers, expected in cases:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.putrequest("GET", "/payment/RED_PACKET/receipt/1" + query)
+            for key, value in headers:
+                conn.putheader(key, value)
+            conn.endheaders()
+            response = conn.getresponse()
+            body = json.loads(response.read())
+            if expected is None:
+                assert response.status == 400 and body["errors"][0]["field"] == "view", body
+            else:
+                assert response.status == 200 and body["data"] == dict(
+                    state="PROCESSING", **dict(zip(("channel", "locale", "view", "note"), expected))
+                ), body
+        finally:
+            conn.close()
 
 
 def verify_docs(binary, root, env, port, sql):
@@ -30,7 +66,20 @@ def verify_docs(binary, root, env, port, sql):
             cwd=root, text=True, timeout=100,
         ).strip()
         archive = root / name
-    report = package_doc(source, root, Path(archive))
+    # The application owns this list independently of KSP and exportDoc.
+    expected = [{"method": "GET", "path": "/payment/" + path}
+                for path in ("{kind}", "{kind}/batch", "{kind}/receipt/{id}")]
+    expected.append(dict(method="GET", path="/payment/internal/status", excluded="diagnostic"))
+    inventory = root / "mounted.json"
+    inventory.write_text(json.dumps(expected))
+    # Older pinned packagers lack --inventory. Always check their private ledger too.
+    from inspect import signature
+    options = {"inventory": inventory} if "inventory" in signature(package_doc).parameters else {}
+    report = package_doc(source, root, Path(archive), **options)
+    assert sorted(report["coverage"], key=lambda r: r["path"]) == sorted(expected, key=lambda r: r["path"])
+    if options:
+        assert len(report["inventorySha256"]) == 64
+        print("NETON_PAYMENT_INVENTORY_OK")
     assert any(item.get("excluded") == "diagnostic" for item in report["coverage"])
     public = root / "public"
     shutil.copytree(public / "doc-assets", root / "doc-assets")
@@ -86,6 +135,7 @@ def verify_docs(binary, root, env, port, sql):
             assert status == 200 and body == raw, (status, body[:300])
             assert spec.encode() in request(port, ui)[1]
             assert request(port, ui + "/scalar.js") == (200, (public / "doc-assets/scalar.js").read_bytes())
+            verify_receipt(port, raw)
             status, missing = request(port, "/payment/RED_PACKET")
             error = json.loads(missing)
             assert status == 400 and error["code"] == invalid["properties"]["code"]["const"]

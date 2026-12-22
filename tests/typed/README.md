@@ -72,3 +72,18 @@ python3 tests/typed/doc_metadata.py ../neton
 ```
 
 先拒绝错误配置，再切到 second，发现结果从空恢复到可用。PAYMENT_DIAG 只输出测试状态、版本、逻辑目标和关联 ID。按 fanout_invocation_id 查整组，再按 target_id 对比 READY 与 HANDED_OFF 的 operation_id。脚本逐行校验七条诊断，额外字段也会失败。进程退出沿用 reference_gate，检查退出码、端口和数据库连接。终止清理仅用于异常退出，不能形成通过证据。
+
+## AR-13 支付查询 Release 对照
+
+需要含本轮路由及 Cookie 诊断的框架工作区。在应用根目录运行，下例通过 Gradle 组合构建选择本地框架。
+
+```bash
+N="$HOME/projects/Neton/neton"
+PAYMENT_COST=1 bash tests/typed/check.sh "$N" --include-build "$N" -Pnetonstream.local=false
+DOC_TEST=1 EVENT_TEST=reusable bash tests/typed/check.sh "$N" --include-build "$N" -Pnetonstream.local=false
+python3 -B tests/typed/doc_metadata.py "$N" --include-build "$N" -Pnetonstream.local=false
+```
+
+首条命令使用独立副本，固定同一红包查询、JSON、数据库、驱动与 API 依赖。base 仅安装基础查询，ws 增加 WS 组件，typed 增加两份配置、联合校验与事件订阅。清理消费模块后计时到 Release 链接完成，再改动一次就绪响应、重新链接并核对摘要变化。计时包含 Gradle 调用，未清理框架及工具链缓存。
+
+使用改动前制品轮换顺序运行三轮，每次进程预热 100 次，再串行新建连接查询 1,000 次。逐请求校验结果，每 100 次取一次 RSS，退出前检查端口及数据库连接。原始 JSON 存放在应用 build/payment-cost 下，重复运行前另存。仅用于评估可选装配对查询的影响。第二条命令另验真实双库事件及支付文档，不能从查询吞吐推断事件投递或 WS 帧吞吐。

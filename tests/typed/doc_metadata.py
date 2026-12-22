@@ -76,4 +76,8 @@ class Extra {
     check("conflict", failure="NETON_DOC_FIELD_CONFLICT")
     source.write_text(original.replace('PaymentDelivery::class)', 'String::class)'))
     check("wrong response", failure="NETON_DOC_RESPONSE_TYPE")
+    source.write_text(original.replace('@Header("X-Locale")', '@Header("x-CHANNEL")'))
+    check("header collision", failure="NETON_DOC_BINDING: duplicate binding HEADER x-CHANNEL")
+    source.write_text(original.replace('@Cookie("view")', '@Cookie(" ")'))
+    check("blank cookie name", failure="NETON_DOC_BINDING: empty name COOKIE")
     print("NETON_DOC_METADATA_OK")
