@@ -23,7 +23,7 @@ def check(stage, *options, failure=None):
     ], cwd=here.parents[1], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
     if failure:
         assert result.returncode and failure in result.stdout, result.stdout[-4000:]
-        return
+        return result.stdout
     assert result.returncode == 0, result.stdout[-4000:]
     line = next(line for line in result.stdout.splitlines() if f"> Task {task}" in line)
     print(stage, line, flush=True)
@@ -72,8 +72,12 @@ class Extra {
     assert check("clean comparison", "--no-build-cache") == deleted
     source.write_text(original)
     assert check("restore original", "--no-build-cache") == baseline
-    source.write_text(original.replace('@ApiField("投递状态")', '@param:ApiField("投递状态") @property:ApiField("冲突")'))
-    check("conflict", failure="NETON_DOC_FIELD_CONFLICT")
+    source.write_text(original.replace('@ApiField("投递状态")', '@param:ApiField("投递状态")\n    @property:ApiField("冲突")'))
+    log = check("conflict", failure="NETON_DOC_FIELD_CONFLICT")
+    lines = source.read_text().splitlines()
+    for marker in ("@param:ApiField", "@property:ApiField"):
+        number = next(i for i, line in enumerate(lines, 1) if marker in line)
+        assert f"{marker} (PaymentDoc.kt:{number})" in log, log[-4000:]
     source.write_text(original.replace('PaymentDelivery::class)', 'String::class)'))
     check("wrong response", failure="NETON_DOC_RESPONSE_TYPE")
     source.write_text(original.replace('@Header("X-Locale")', '@Header("x-CHANNEL")'))

@@ -1,0 +1,28 @@
+// Observe task completion without changing task inputs or timing compiler internals.
+import org.gradle.build.event.BuildEventsListenerRegistry
+import org.gradle.tooling.events.OperationCompletionListener
+import org.gradle.tooling.events.FinishEvent
+import org.gradle.tooling.events.task.TaskSuccessResult
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+import javax.inject.Inject
+
+abstract class PaymentPhases implements BuildService<BuildServiceParameters.None>, OperationCompletionListener {
+    void onFinish(FinishEvent event) {
+        def path = event.descriptor.taskPath
+        def result = event.result
+        if (path.startsWith(':downstream-contract:') && result instanceof TaskSuccessResult) {
+            def state = result.fromCache ? 'cached' : result.upToDate ? 'unchanged' : 'executed'
+            println "PAYMENT_PHASE ${path} ${result.endTime - result.startTime} ${state}"
+        }
+    }
+}
+
+abstract class PaymentTimingPlugin implements Plugin<Gradle> {
+    @Inject abstract BuildEventsListenerRegistry getEvents()
+    void apply(Gradle build) {
+        if (build.parent != null) return
+        events.onTaskCompletion(build.sharedServices.registerIfAbsent('paymentPhases', PaymentPhases) {})
+    }
+}
+apply plugin: PaymentTimingPlugin

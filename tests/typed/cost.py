@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import statistics
@@ -23,8 +24,25 @@ out = here.parents[1] / "build/payment-cost" / host
 variants = ("base", "ws", "typed")
 
 
+def timed_build(args, task, log):
+    start = time.monotonic()
+    with log.open("w") as stream:
+        subprocess.run([*args, "--console=plain", "--init-script", here / "phases.gradle", task],
+                       stdout=stream, stderr=subprocess.STDOUT, check=True)
+    elapsed = round(time.monotonic() - start, 3)
+    phases = {}
+    for name in ("kspKotlin", "compileKotlin", "linkReleaseExecutable"):
+        path = ":downstream-contract:" + name + target
+        rows = re.findall(rf"^PAYMENT_PHASE {path} (\d+) (\w+)$", log.read_text(), re.M)
+        if len(rows) != 1 or rows[0][1] != "executed":
+            raise RuntimeError(f"Missing or reused phase {path}: {rows}, see {log}")
+        phases[name] = int(rows[0][0])
+    return elapsed, phases
+
+
 def build():
     out.mkdir(parents=True, exist_ok=True)
+    (out / "phases.json").unlink(missing_ok=True)
     with tempfile.TemporaryDirectory() as work:
         # Mutate only an isolated consumer. Keep its relative finance source path.
         project = Path(work) / "application/tests/typed"
@@ -43,14 +61,14 @@ def build():
             source.write_text(original)
             subprocess.run([*args, ":downstream-contract:clean", ":downstream-contract:api:compileKotlin" + target],
                            check=True)
-            times = {}
+            times = dict(target=host, phasesMs={}, cache="no-build-cache; dependencies warm",
+                         lockSha256=hashlib.sha256((here.parents[1] / "scripts/ci/dependencies.lock").read_bytes()).hexdigest())
             artifact = project / "build/bin" / host / "releaseExecutable/downstream-contract.kexe"
             for phase in ("clean", "incremental"):
                 if phase == "incremental":
                     source.write_text(edited)
-                start = time.monotonic()
-                subprocess.run([*args, task], check=True)
-                times[phase] = round(time.monotonic() - start, 3)
+                times[phase], times["phasesMs"][phase] = timed_build(
+                    args, task, out / f"{variant}-{phase}.log")
                 digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
                 if phase == "clean":
                     binary = out / variant
@@ -63,6 +81,7 @@ def build():
 
 
 def measure(variant, root, env, port, sql):
+    started = time.monotonic()
     with server([out / variant], root, env, port, sql, stdout=subprocess.DEVNULL) as proc:
         for _ in range(200):
             if proc.poll() is not None:
@@ -79,7 +98,9 @@ def measure(variant, root, env, port, sql):
             code, raw = request(port, "/cost/1")
             if code != 200 or json.loads(raw)["data"] != {"status": "PROCESSING", "messageId": None}:
                 raise ValueError((variant, code, raw))
-        for _ in range(100):
+        query()
+        first_ms = round((time.monotonic() - started) * 1000, 3)
+        for _ in range(99):
             query()
         samples, rss = [], []
         for _ in range(10):
@@ -88,12 +109,31 @@ def measure(variant, root, env, port, sql):
                 query()
                 samples.append(time.perf_counter_ns() - start)
             rss.append(int(subprocess.check_output(["ps", "-o", "rss=", "-p", str(proc.pid)])))
-    return dict(mode=variant, rps=round(1e9 * len(samples) / sum(samples), 1),
+    return dict(mode=variant, firstPaymentMs=first_ms, rps=round(1e9 * len(samples) / sum(samples), 1),
                 p99us=sorted(samples)[989] / 1000, rssKiB=statistics.median(rss),
                 latencyNs=samples, rssSamplesKiB=rss)
 
 
+def summarize():
+    app = here.parents[1]
+    catalog = (app / "gradle/libs.versions.toml").read_text()
+    wrapper = (app / "gradle/wrapper/gradle-wrapper.properties").read_text()
+    report = dict(target=host, kotlin=re.search(r'^kotlin = "([^"]+)"', catalog, re.M)[1],
+                  ksp=re.search(r'^ksp = "([^"]+)"', catalog, re.M)[1],
+                  gradle=re.search(r'gradle-([0-9.]+)-', wrapper)[1], variants={})
+    for variant in variants:
+        record = json.loads((out / f"{variant}-build.json").read_text())
+        if record["sha256"] != hashlib.sha256((out / variant).read_bytes()).hexdigest():
+            raise RuntimeError(f"Wrong binary for {variant}")
+        samples = [json.loads((out / f"{variant}-{i}.json").read_text())["firstPaymentMs"]
+                   for i in range(3)]
+        record.update(firstPaymentMs=samples, medianMs=statistics.median(samples), maxMs=max(samples))
+        report["variants"][variant] = record
+    (out / "phases.json").write_text(json.dumps(report, indent=2))
+
+
 def run():
+    (out / "phases.json").unlink(missing_ok=True)
     finance = here.parents[2] / "neton-application-module-finance/sql/postgresql"
     with database("outbox") as (db, sql), tempfile.TemporaryDirectory() as root:
         for name in ("V001__schema", "V003__consumption_balance"):
@@ -117,6 +157,8 @@ def run():
                 result = measure(variant, root, env, port, sql)
                 (out / f"{variant}-{i}.json").write_text(json.dumps(result))
                 print("RUN_COST", variant, result["rps"], result["p99us"], result["rssKiB"], flush=True)
+
+    summarize()
 
 
 if __name__ == "__main__":

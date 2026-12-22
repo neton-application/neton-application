@@ -67,7 +67,7 @@ class PaymentController(private val paymentDb: DbContext) {
 
     @Deprecated("Fixture for existing receipt consumers")
     @Get("/{kind}/receipt/{id}")
-    @ApiOperation(id = "receiptContext")
+    @ApiOperation(id = "receiptContext", tags = ["Payment", "Receipt", "Receipt"])
     @ApiResponse(400, "缺少视图或编号无效")
     suspend fun receipt(
         @PathVariable kind: String,

@@ -89,3 +89,9 @@ python3 -B tests/typed/doc_metadata.py "$N" --include-build "$N" -Pnetonstream.l
 首条命令使用独立副本，固定同一红包查询、JSON、数据库、驱动与 API 依赖。base 仅安装基础查询，ws 增加 WS 组件，typed 增加两份配置、联合校验与事件订阅。清理消费模块后计时到 Release 链接完成，再改动一次就绪响应、重新链接并核对摘要变化。计时包含 Gradle 调用，未清理框架及工具链缓存。
 
 使用改动前制品轮换顺序运行三轮，每次进程预热 100 次，再串行新建连接查询 1,000 次。逐请求校验结果，每 100 次取一次 RSS，退出前检查端口及数据库连接。原始 JSON 存放在应用 build/payment-cost 下，重复运行前另存。仅用于评估可选装配对查询的影响。第二条命令另验真实双库事件及支付文档，不能从查询吞吐推断事件投递或 WS 帧吞吐。
+
+### B7 分阶段基线
+
+同一 PAYMENT_COST 命令通过 phases.gradle 监听根构建的任务完成事件。每组各做一次清理后构建与一次单行变更重建。对消费模块的 kspKotlin、compileKotlin 和 linkReleaseExecutable 要求各执行一次，命中缓存、缺失或重复均拒绝记录。Gradle 总耗时另计，包含配置、依赖和调度。不要用总耗时减去任务耗时来估计启动。
+
+全部成功后查看 build/payment-cost/目标/phases.json。phasesMs 按任务记毫秒，clean 和 incremental 单位为秒。firstPaymentMs 从创建原生进程前计到首个校验通过的真实查询，包含就绪轮询。每组记录三个样本、中位数和最大值。运行期使用清理后构建的产物，变更后仅检查摘要确实变化。该命令不验证开发态热重启或无 JVM 镜像。

@@ -14,6 +14,7 @@ from neton_doc import SCALAR, package_doc
 
 def verify_receipt(port, raw):
     op = json.loads(raw)["paths"]["/payment/{kind}/receipt/{id}"]["get"]
+    assert op["tags"] == ["Payment", "Receipt"], op["tags"]
     assert op["deprecated"] and "400" in op["responses"]
     assert b"internalOnly" not in raw and b"MUST_NOT_LEAK" not in raw
     assert [(x["in"], x["name"], x.get("required", False)) for x in op["parameters"]] == [
