@@ -1,5 +1,5 @@
 # 由 scripts/ci/update-dependency-lock.sh 生成，勿手改。格式：<仓库> <路径> <提交号>
-netonframework/neton                                 Neton/neton                                          8706fae9133d444284779963cc02016c6b96d9eb
+netonframework/neton                                 Neton/neton                                          ea84888529bbb3c3c46106fca0de0a8633d6fe94
 netonframework/geolite4k                             Neton/geolite4k                                      a9bfe0b00e1969766d94465ed095eebc514bbf35
 neton-application/neton-application-contract         Neton/neton-application-contract                     4ce89d8ce1dcf19af46f46cad02e6c95bc0824a9
 neton-application/neton-application-module-system    Neton/neton-application-module-system                974921aabc2994777381129f9e620922bd69289c
