@@ -60,7 +60,7 @@ capacity 在此基础上用独立 Native 进程分十批发布一万笔双目标
 
 可用 `-PdocKDoc=true` 单独编译并运行 `downstream-contract.kexe export` 核对批量接口的 KDoc 回退。正常验收使用默认关闭的配置。
 
-运行 `python3 tests/typed/doc_metadata.py /path/to/neton` 可在临时副本验证 KDoc 开关、第三方同名注解、Controller 增删、Gradle 缓存恢复、构造参数与属性说明冲突，以及错误响应类型。不会改写业务源码。
+运行 `python3 tests/typed/doc_metadata.py /path/to/neton --include-build /path/to/neton -Pnetonstream.local=false` 可在临时副本验证 KDoc 开关、第三方同名注解、Controller 增删、Gradle 缓存恢复、构造参数与属性说明冲突，以及错误响应类型。不会改写业务源码。
 
 ### 跨平台与诊断
 
@@ -68,8 +68,10 @@ capacity 在此基础上用独立 Native 进程分十批发布一万笔双目标
 
 ```bash
 DOC_TEST=1 EVENT_TEST=reusable bash tests/typed/check.sh ../neton
-python3 tests/typed/doc_metadata.py ../neton
+python3 tests/typed/doc_metadata.py ../neton --include-build ../neton -Pnetonstream.local=false
 ```
+
+运行期使用正式发布的 beta.1。编译期诊断使用 dependencies.lock 锁定的框架源码，重复 Header 和空 Cookie 名在 beta.1 尚未被拒绝。
 
 先拒绝错误配置，再切到 second，发现结果从空恢复到可用。PAYMENT_DIAG 只输出测试状态、版本、逻辑目标和关联 ID。按 fanout_invocation_id 查整组，再按 target_id 对比 READY 与 HANDED_OFF 的 operation_id。脚本逐行校验七条诊断，额外字段也会失败。进程退出沿用 reference_gate，检查退出码、端口和数据库连接。终止清理仅用于异常退出，不能形成通过证据。
 

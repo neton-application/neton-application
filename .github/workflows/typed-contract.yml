@@ -55,4 +55,5 @@ jobs:
         run: |
           flags=(-Pneton.publicWebSocketAcceptance=true -Pneton.websocketAuthAcceptance=true -Pnetonstream.local=false --max-workers=2)
           bash tests/typed/check.sh ../neton "${flags[@]}"
-          python3 tests/typed/doc_metadata.py ../neton "${flags[@]}"
+          # Runtime above uses the published release. New KSP diagnostics require the locked checkout.
+          python3 tests/typed/doc_metadata.py ../neton --include-build ../neton "${flags[@]}"
