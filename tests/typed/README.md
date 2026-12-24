@@ -104,6 +104,10 @@ python3 -B tests/typed/doc_metadata.py "$N" --include-build "$N" -Pnetonstream.l
 PAYMENT_DEBUG=1 bash tests/typed/check.sh "$N" --include-build "$N" -Pnetonstream.local=false --max-workers=3
 # 本机 Native 工具链支持时，单独测 Gradle 配置缓存
 PAYMENT_DEBUG=1 bash tests/typed/check.sh "$N" --include-build "$N" -Pnetonstream.local=false --max-workers=3 --configuration-cache
+# 固定其他参数，分别测 Native 增量链接和常规链接。两组的日志和摘要分目录保存。
+for mode in true false; do
+  PAYMENT_DEBUG=1 bash tests/typed/check.sh "$N" --include-build "$N" -Pnetonstream.local=false --max-workers=3 --configuration-cache -Pkotlin.incremental.native=$mode || exit 1
+done
 # 固定已验证的同一二进制，轮换对比检查、配置缓存检查、直接重启
 PAYMENT_DEBUG=1 PAYMENT_RESTART=1 bash tests/typed/check.sh "$N" --include-build "$N" -Pnetonstream.local=false --max-workers=3
 ```
@@ -113,5 +117,7 @@ PAYMENT_DEBUG=1 PAYMENT_RESTART=1 bash tests/typed/check.sh "$N" --include-build
 每次新进程查询真实支付记录，校验完整 data 和停机回收。build/payment-debug/目标/feedback.json 保存工具链、依赖锁摘要、各任务状态和时间、启动到首个正确响应、总反馈耗时和停机时间。总反馈含 Gradle 检查，不含停机。报告中的锁摘要标识应用基线，使用 include-build 时应另外记录框架工作树版本。
 
 启用配置缓存时，首轮 clean 后的 24 次构建均须实际复用配置，样本记录 configurationCacheReused。仍禁用任务产物缓存并核对 KSP、编译、链接的执行状态。仅在固定工具链与源码的隔离目录比较，切换框架或构建脚本后重新起一轮。
+
+显式设置 `-Pkotlin.incremental.native` 时，报告保存在目标目录下的 incremental 或 baseline 子目录，记录 nativeIncrementalRequested。各场景的 medianLinkMs 只统计实际执行的 Debug 链接任务，linkRuns 为执行次数。无改动重启应为 0 次，耗时为 null。对比时保留 clean 和 rebuild 样本，避免把首次填充缓存的代价漏掉。此开关只建议连续编辑时按需启用，不全局改变 Release、CI 或跨编译设置。
 
 PAYMENT_RESTART 对照模式先预热两种配置并验证支付结果，再在同一临时副本中交替运行三种方式各五次。每次校验可执行文件 SHA-256、真实响应与停机状态，结果单独保存至 restart.json。direct 仅复启本轮刚验证的制品，不用于源码编辑后的更新检测。

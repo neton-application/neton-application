@@ -212,6 +212,8 @@ Any other driver is rejected by module-system at startup.
 
 ```bash
 ./gradlew :application:linkDebugExecutableMacosArm64   # macOS Apple Silicon
+# Repeated local edits on Apple Silicon. Keep build outputs between edits.
+./gradlew -Pkotlin.incremental.native=true :application:linkDebugExecutableMacosArm64
 ./gradlew :application:linkDebugExecutableLinuxX64     # Linux x64
 ./gradlew :application:linkDebugExecutableLinuxArm64   # Linux ARM64
 ./gradlew :application:linkDebugExecutableMingwX64     # Windows x64

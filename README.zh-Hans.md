@@ -204,6 +204,8 @@ history_table = "neton_schema_history"
 
 ```bash
 ./gradlew :application:linkDebugExecutableMacosArm64   # macOS Apple Silicon
+# 连续编辑时可显式启用 Native 增量编译，保留 build 目录，首次构建需填充缓存
+./gradlew -Pkotlin.incremental.native=true :application:linkDebugExecutableMacosArm64
 ./gradlew :application:linkDebugExecutableLinuxX64     # Linux x64
 ./gradlew :application:linkDebugExecutableLinuxArm64   # Linux ARM64
 ./gradlew :application:linkDebugExecutableMingwX64     # Windows x64

@@ -62,6 +62,12 @@ def verify_tasks(mode, phases, module, target):
 
 def run_debug(here, host, target, root, env, port, sql, toolchain):
     out = here.parents[1] / "build/payment-debug" / host
+    flags = [arg.split("=", 1)[1] for arg in sys.argv[3:] if arg.startswith("-Pkotlin.incremental.native=")]
+    if flags:
+        if len(flags) != 1 or flags[0] not in ("true", "false"):
+            raise ValueError("Pass exactly one kotlin.incremental.native=true or false")
+        out /= "incremental" if flags[0] == "true" else "baseline"
+        toolchain = dict(toolchain, nativeIncrementalRequested=flags[0] == "true")
     out.mkdir(parents=True, exist_ok=True)
     report = out / ("restart.json" if os.getenv("PAYMENT_RESTART") == "1" else "feedback.json")
     report.unlink(missing_ok=True)
@@ -160,6 +166,14 @@ def write_report(report, host, toolchain, samples, here):
     for mode in sorted({row["mode"] for row in samples}):
         values = [row["feedbackMs"] for row in samples if row["mode"] == mode]
         summary[mode] = dict(medianMs=statistics.median(values), maxMs=max(values))
+        if "phases" in samples[0]:
+            links = [phase for row in samples if row["mode"] == mode for path, phase in row["phases"].items()
+                     if path.startswith(":downstream-contract:linkDebugExecutable")]
+            if len(links) != len(values):
+                raise RuntimeError(f"Expected a single Debug link per sample in {mode}")
+            executed = [phase["ms"] for phase in links if phase["state"] == "executed"]
+            summary[mode].update(linkRuns=len(executed),
+                                 medianLinkMs=statistics.median(executed) if executed else None)
     lock = here.parents[1] / "scripts/ci/dependencies.lock"
     report.write_text(json.dumps(dict(target=host, **toolchain, summary=summary, samples=samples,
         lockSha256=hashlib.sha256(lock.read_bytes()).hexdigest()), indent=2))
