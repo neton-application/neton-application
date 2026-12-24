@@ -19,7 +19,7 @@ permissions:
 jobs:
   build-and-test:
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 165
     steps:
       - name: Checkout application
         uses: actions/checkout@v4
@@ -58,24 +58,9 @@ jobs:
           path: Neton/neton-application/application/build/bin/macosArm64/debugExecutable/application.kexe
           retention-days: 1
 
-  # 身份域隔离与会话吊销的负向 E2E：真实 PostgreSQL + Redis + 真实二进制（spec application/identity-realm §7）。
-  security-e2e:
-    needs: build-and-test
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - name: Checkout application
-        uses: actions/checkout@v4
-        with:
-          path: Neton/neton-application
-
-      - name: Download binary
-        uses: actions/download-artifact@v4
-        with:
-          name: application-macos-debug
-          path: bin
-
+      # Share the linked binary and services without acquiring two more macOS runners.
       - name: Start PostgreSQL and Redis
+        id: postgres
         run: |
           brew install postgresql@16 redis
           brew services start postgresql@16
@@ -84,14 +69,30 @@ jobs:
             /opt/homebrew/opt/postgresql@16/bin/pg_isready -h localhost && redis-cli ping && break
             sleep 1
           done
+          /opt/homebrew/opt/postgresql@16/bin/pg_isready -h 127.0.0.1
+          redis-cli ping | grep -qx PONG
 
           # The application requires a non-empty password in PostgreSQL URIs.
           /opt/homebrew/opt/postgresql@16/bin/psql -h 127.0.0.1 -d postgres -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE realmtest LOGIN CREATEDB PASSWORD 'realmtest';"
+          # 建一个带 CREATEDB 的测试角色：套件会为每个用例 CREATE / DROP 临时库
+          /opt/homebrew/opt/postgresql@16/bin/psql -v ON_ERROR_STOP=1 -d postgres -c \
+            "CREATE ROLE evtest WITH LOGIN CREATEDB PASSWORD 'evtest';"
+          /opt/homebrew/opt/postgresql@16/bin/psql -v ON_ERROR_STOP=1 -d postgres -c \
+            "CREATE DATABASE evtest_admin OWNER evtest;"
 
-      - name: Run realm and session E2E
+      - name: outbox-postgres-contract
+        timeout-minutes: 45
+        working-directory: Neton/neton-application
         env:
-          APP_BIN: ${{ github.workspace }}/bin/application.kexe
+          EVENT_DB_URI: postgresql://evtest:evtest@localhost:5432/evtest_admin
+        run: ./gradlew :module-infra:postgresContractTest
+
+      - name: security-e2e
+        if: "!cancelled() && steps.postgres.outcome == 'success'"
+        timeout-minutes: 30
+        env:
+          APP_BIN: ${{ github.workspace }}/Neton/neton-application/application/build/bin/macosArm64/debugExecutable/application.kexe
           PGHOST: 127.0.0.1
           PGUSER: realmtest
           PGPASSWORD: realmtest
@@ -100,6 +101,14 @@ jobs:
           chmod +x "$APP_BIN"
           export PATH="$PATH_PG:$PATH"
           Neton/neton-application/tests/security/realm-session-e2e.sh
+
+      - name: Assert no temporary databases left behind
+        if: always() && steps.postgres.outcome == 'success'
+        run: |
+          left=$(/opt/homebrew/opt/postgresql@16/bin/psql -d postgres -tAc \
+            "SELECT count(*) FROM pg_database WHERE datname LIKE 'evtest_%' AND datname <> 'evtest_admin';")
+          echo "leftover temp databases: $left"
+          test "$left" = "0"
 
   linux-release:
     runs-on: ubuntu-latest
@@ -125,55 +134,3 @@ jobs:
       - name: Link Linux release binary
         working-directory: Neton/neton-application
         run: ./gradlew :application:linkReleaseExecutableLinuxX64
-
-  # Outbox store contract against a real PostgreSQL. Runs the dedicated
-  # postgresContractTest task; the regular unit test task does not touch a database.
-  outbox-postgres-contract:
-    runs-on: macos-15
-    timeout-minutes: 45
-    steps:
-      - name: Checkout application
-        uses: actions/checkout@v4
-        with:
-          path: Neton/neton-application
-
-      - name: Checkout locked dependencies
-        env:
-          NETON_CI_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.NETON_CI_TOKEN || '' }}
-        run: Neton/neton-application/scripts/ci/checkout-dependencies.sh "$GITHUB_WORKSPACE"
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-          cache: gradle
-
-      - name: Start PostgreSQL
-        id: postgres
-        run: |
-          brew install postgresql@16
-          brew services start postgresql@16
-          for i in $(seq 1 30); do
-            /opt/homebrew/opt/postgresql@16/bin/pg_isready -h localhost && break
-            sleep 1
-          done
-          # 建一个带 CREATEDB 的测试角色：套件会为每个用例 CREATE / DROP 临时库
-          /opt/homebrew/opt/postgresql@16/bin/psql -d postgres -c \
-            "CREATE ROLE evtest WITH LOGIN CREATEDB PASSWORD 'evtest';"
-          /opt/homebrew/opt/postgresql@16/bin/psql -d postgres -c \
-            "CREATE DATABASE evtest_admin OWNER evtest;"
-
-      - name: Run outbox PostgreSQL contract tests
-        working-directory: Neton/neton-application
-        env:
-          EVENT_DB_URI: postgresql://evtest:evtest@localhost:5432/evtest_admin
-        run: ./gradlew :module-infra:postgresContractTest
-
-      - name: Assert no temporary databases left behind
-        if: always() && steps.postgres.outcome == 'success'
-        run: |
-          left=$(/opt/homebrew/opt/postgresql@16/bin/psql -d postgres -tAc \
-            "SELECT count(*) FROM pg_database WHERE datname LIKE 'evtest_%' AND datname <> 'evtest_admin';")
-          echo "leftover temp databases: $left"
-          test "$left" = "0"
