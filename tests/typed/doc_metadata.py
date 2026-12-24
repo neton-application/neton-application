@@ -62,6 +62,13 @@ class Extra {
     assert check("restore") == added
     source = src / "PaymentDoc.kt"
     original = source.read_text()
+    changed = original.replace('tags = ["Payment", "Receipt", "Receipt"]', 'tags = ["Receipt", "Audit"]')
+    assert changed != original
+    source.write_text(changed)
+    tagged = check("receipt tags after cache restore", "--no-build-cache")
+    assert 'listOf("Payment", "Receipt", "Audit")' in tagged and '"Audit"' not in baseline
+    source.write_text(original)
+    assert check("restore receipt tags", "--no-build-cache") == added
     source.write_text(original.replace("消息编号", "回执编号"))
     edited = check("edit after restore", "--no-build-cache")
     assert "回执编号" in edited and "消息编号" not in edited and "other.Extra" in edited

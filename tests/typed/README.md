@@ -102,8 +102,16 @@ python3 -B tests/typed/doc_metadata.py "$N" --include-build "$N" -Pnetonstream.l
 
 ```bash
 PAYMENT_DEBUG=1 bash tests/typed/check.sh "$N" --include-build "$N" -Pnetonstream.local=false --max-workers=3
+# 本机 Native 工具链支持时，单独测 Gradle 配置缓存
+PAYMENT_DEBUG=1 bash tests/typed/check.sh "$N" --include-build "$N" -Pnetonstream.local=false --max-workers=3 --configuration-cache
+# 固定已验证的同一二进制，轮换对比检查、配置缓存检查、直接重启
+PAYMENT_DEBUG=1 PAYMENT_RESTART=1 bash tests/typed/check.sh "$N" --include-build "$N" -Pnetonstream.local=false --max-workers=3
 ```
 
 仅支持 Unix 主机，不能同时启用 PAYMENT_COST。临时复制支付样本和 finance 源码，关闭 Gradle build cache，保留依赖和 daemon。每轮先清理 API 和消费模块，再依次构建原版、改状态值、改 API 的 SerialName、原样重启、清理后重建修改版。共五轮。清理命令不计时。只改业务时 API 的 KSP 与编译必须复用，改 DTO 时两模块必须执行，无变更时两模块和链接都必须复用且二进制摘要不变。
 
 每次新进程查询真实支付记录，校验完整 data 和停机回收。build/payment-debug/目标/feedback.json 保存工具链、依赖锁摘要、各任务状态和时间、启动到首个正确响应、总反馈耗时和停机时间。总反馈含 Gradle 检查，不含停机。报告中的锁摘要标识应用基线，使用 include-build 时应另外记录框架工作树版本。
+
+启用配置缓存时，首轮 clean 后的 24 次构建均须实际复用配置，样本记录 configurationCacheReused。仍禁用任务产物缓存并核对 KSP、编译、链接的执行状态。仅在固定工具链与源码的隔离目录比较，切换框架或构建脚本后重新起一轮。
+
+PAYMENT_RESTART 对照模式先预热两种配置并验证支付结果，再在同一临时副本中交替运行三种方式各五次。每次校验可执行文件 SHA-256、真实响应与停机状态，结果单独保存至 restart.json。direct 仅复启本轮刚验证的制品，不用于源码编辑后的更新检测。
