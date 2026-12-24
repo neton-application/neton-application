@@ -95,3 +95,15 @@ python3 -B tests/typed/doc_metadata.py "$N" --include-build "$N" -Pnetonstream.l
 同一 PAYMENT_COST 命令通过 phases.gradle 监听根构建的任务完成事件。每组各做一次清理后构建与一次单行变更重建。对消费模块的 kspKotlin、compileKotlin 和 linkReleaseExecutable 要求各执行一次，命中缓存、缺失或重复均拒绝记录。Gradle 总耗时另计，包含配置、依赖和调度。不要用总耗时减去任务耗时来估计启动。
 
 全部成功后查看 build/payment-cost/目标/phases.json。phasesMs 按任务记毫秒，clean 和 incremental 单位为秒。firstPaymentMs 从创建原生进程前计到首个校验通过的真实查询，包含就绪轮询。每组记录三个样本、中位数和最大值。运行期使用清理后构建的产物，变更后仅检查摘要确实变化。该命令不验证开发态热重启或无 JVM 镜像。
+
+### B7 支付 Debug 增量与重启
+
+在应用根目录设置 N 为框架仓库绝对路径，沿用上面的 PostgreSQL 和 Redis 测试环境。
+
+```bash
+PAYMENT_DEBUG=1 bash tests/typed/check.sh "$N" --include-build "$N" -Pnetonstream.local=false --max-workers=3
+```
+
+仅支持 Unix 主机，不能同时启用 PAYMENT_COST。临时复制支付样本和 finance 源码，关闭 Gradle build cache，保留依赖和 daemon。每轮先清理 API 和消费模块，再依次构建原版、改状态值、改 API 的 SerialName、原样重启、清理后重建修改版。共五轮。清理命令不计时。只改业务时 API 的 KSP 与编译必须复用，改 DTO 时两模块必须执行，无变更时两模块和链接都必须复用且二进制摘要不变。
+
+每次新进程查询真实支付记录，校验完整 data 和停机回收。build/payment-debug/目标/feedback.json 保存工具链、依赖锁摘要、各任务状态和时间、启动到首个正确响应、总反馈耗时和停机时间。总反馈含 Gradle 检查，不含停机。报告中的锁摘要标识应用基线，使用 include-build 时应另外记录框架工作树版本。

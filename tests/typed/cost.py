@@ -114,13 +114,17 @@ def measure(variant, root, env, port, sql):
                 latencyNs=samples, rssSamplesKiB=rss)
 
 
-def summarize():
+def toolchain():
     app = here.parents[1]
     catalog = (app / "gradle/libs.versions.toml").read_text()
     wrapper = (app / "gradle/wrapper/gradle-wrapper.properties").read_text()
-    report = dict(target=host, kotlin=re.search(r'^kotlin = "([^"]+)"', catalog, re.M)[1],
+    return dict(kotlin=re.search(r'^kotlin = "([^"]+)"', catalog, re.M)[1],
                   ksp=re.search(r'^ksp = "([^"]+)"', catalog, re.M)[1],
-                  gradle=re.search(r'gradle-([0-9.]+)-', wrapper)[1], variants={})
+                  gradle=re.search(r'gradle-([0-9.]+)-', wrapper)[1])
+
+
+def summarize():
+    report = dict(target=host, **toolchain(), variants={})
     for variant in variants:
         record = json.loads((out / f"{variant}-build.json").read_text())
         if record["sha256"] != hashlib.sha256((out / variant).read_bytes()).hexdigest():
@@ -133,7 +137,8 @@ def summarize():
 
 
 def run():
-    (out / "phases.json").unlink(missing_ok=True)
+    if sys.argv[1] == "run":
+        (out / "phases.json").unlink(missing_ok=True)
     finance = here.parents[2] / "neton-application-module-finance/sql/postgresql"
     with database("outbox") as (db, sql), tempfile.TemporaryDirectory() as root:
         for name in ("V001__schema", "V003__consumption_balance"):
@@ -152,6 +157,9 @@ def run():
         (config / "delivery.conf").write_text("retentionSeconds = 600\n")
         (config / "window.conf").write_text("acceptSeconds = 120\n")
         env = dict(os.environ, DB=db, PORT=str(port))
+        if sys.argv[1] == "debug":
+            from debug_feedback import run_debug
+            return run_debug(here, host, target, root, env, port, sql, toolchain())
         for i in range(3):
             for variant in variants[i:] + variants[:i]:
                 result = measure(variant, root, env, port, sql)
@@ -162,4 +170,4 @@ def run():
 
 
 if __name__ == "__main__":
-    {"build": build, "run": run}[sys.argv[1]]()
+    {"build": build, "run": run, "debug": run}[sys.argv[1]]()
