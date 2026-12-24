@@ -12,6 +12,22 @@ echo "# 由 scripts/ci/update-dependency-lock.sh 生成，勿手改。格式：<
 version=$(sed -n 's/^netonVersion=//p' "$here/../../gradle.properties")
 [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+(-[a-z]+[.][0-9]+)?$ ]] || exit 2
 trap 'rm -f "$tmp"' EXIT
+# 仅刷新框架验收基线，保留业务模块锁及正式发布版本。
+if [[ "${1:-}" == --framework-main ]]; then
+  dir="$workspace/Neton/neton"
+  git -C "$dir" fetch -q --no-tags git@github.com:netonframework/neton.git refs/heads/main
+  sha="$(git -C "$dir" rev-parse 'FETCH_HEAD^{commit}')"
+  awk -v sha="$sha" '
+    $1 == "netonframework/neton" && $2 == "Neton/neton" && NF == 3 {
+      sub(/[^[:space:]]+$/, sha)
+      found++
+    }
+    { print }
+    END { if (found != 1) exit 1 }
+  ' "$out" > "$tmp"
+  mv "$tmp" "$out"
+  exit 0
+fi
 while read -r repo path; do
   [[ -z "${repo:-}" || "$repo" == \#* ]] && continue
   dir="$workspace/$path"
