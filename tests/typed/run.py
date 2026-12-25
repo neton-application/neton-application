@@ -108,3 +108,6 @@ with database("outbox") as (db, sql), database("receiver") as (inbox, target), t
         for operation, subscription in zip(operations, ("history.count", "history.record"))
     ])
     print("PASS payment diagnostics and subscription recovery")
+    if env.get("PAYMENT_KORIS_PORT"):
+        expect(output.read_text(encoding="utf-8").splitlines().count("KORIS_PAYMENT_OK"), 1)
+        print("PASS Koris publication, stale CAS rejection, discovery and lease removal")

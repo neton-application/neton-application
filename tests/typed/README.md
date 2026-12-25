@@ -121,3 +121,15 @@ PAYMENT_DEBUG=1 PAYMENT_RESTART=1 bash tests/typed/check.sh "$N" --include-build
 显式设置 `-Pkotlin.incremental.native` 时，报告保存在目标目录下的 incremental 或 baseline 子目录，记录 nativeIncrementalRequested。各场景的 medianLinkMs 只统计实际执行的 Debug 链接任务，linkRuns 为执行次数。无改动重启应为 0 次，耗时为 null。对比时保留 clean 和 rebuild 样本，避免把首次填充缓存的代价漏掉。此开关只建议连续编辑时按需启用，不全局改变 Release、CI 或跨编译设置。
 
 PAYMENT_RESTART 对照模式先预热两种配置并验证支付结果，再在同一临时副本中交替运行三种方式各五次。每次校验可执行文件 SHA-256、真实响应与停机状态，结果单独保存至 restart.json。direct 仅复启本轮刚验证的制品，不用于源码编辑后的更新检测。
+
+### Koris 可选验收
+
+在应用根目录运行以下命令，按实际位置替换三个路径。
+
+```sh
+python3 -B tests/typed/koris/check.py ../neton ../../Neton/koris-kotlin ../../Neton/retcd/target/debug/koris
+```
+
+只在支付验收中启用 `-Ppayment.koris=true` 及 SDK composite build。默认和 Windows 路径保持本地配置，不要求安装控制面。Koris 和 PostgreSQL 都使用独立临时目录和回环端口。测试使用已发布的 Neton，在同一会话验证发布、旧版本 CAS 拒绝、Watch 通知、配置校验和回退、实际服务发现与撤销。原有红包、转账、事务回滚、Outbox/Inbox 重放与恢复断言保持启用。测试使用 SDK 的固定数据前缀。
+
+typed-contract 在 main 推送和手动运行时始终检出 privchat/koris-kotlin 的固定提交。应用生产依赖锁不包含此测试专用 SDK。

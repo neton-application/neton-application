@@ -57,3 +57,40 @@ jobs:
           bash tests/typed/check.sh ../neton "${flags[@]}"
           # Runtime above uses the published release. New KSP diagnostics require the locked checkout.
           python3 tests/typed/doc_metadata.py ../neton --include-build ../neton "${flags[@]}"
+
+  koris-payment:
+    name: Finance with standalone Koris SDK (Linux x64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: Neton/neton-application
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: privchat/koris-kotlin
+          ref: fbcebf710e3a98df653eb4e52b82876e66ba25c1
+          path: Neton/koris-kotlin
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: zoujiaqing/retcd
+          ref: 43db9dc697f17fdac452f8f8858d797bda883574
+          path: Koris
+          persist-credentials: false
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build disposable server and check out payment dependencies
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+        run: |
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler
+          cargo build --locked --manifest-path Koris/Cargo.toml --bin koris
+          pg_config --bindir >> "$GITHUB_PATH"
+          Neton/neton-application/scripts/ci/checkout-dependencies.sh "$GITHUB_WORKSPACE" websocket-acceptance
+      - name: Verify real payment policy, routing and transactional history
+        working-directory: Neton/neton-application
+        run: python3 -B tests/typed/koris/check.py ../neton ../koris-kotlin ../../Koris/target/debug/koris

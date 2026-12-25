@@ -15,6 +15,7 @@ val paymentSources = tasks.register<Sync>("paymentSources") {
     into(layout.buildDirectory.dir("payment"))
 }
 
+val useKoris = providers.gradleProperty("payment.koris").orNull == "true"
 val costMode = providers.gradleProperty("payment.cost").orNull
 require(costMode == null || costMode in setOf("base", "ws", "typed"))
 
@@ -29,7 +30,10 @@ kotlin {
     }
     project.dependencies.add("ksp" + host.name.replaceFirstChar { it.uppercaseChar() }, "com.netonstream:neton-ksp")
     host.compilations.getByName("main").defaultSourceSet.kotlin.apply {
-        if (costMode == null) srcDir("src/nativeMain/kotlin")
+        if (costMode == null) {
+            srcDir("src/nativeMain/kotlin")
+            srcDir(if (useKoris) "koris" else "local")
+        }
         else srcDirs("cost/common", "cost/$costMode")
     }
     host.apply {
@@ -39,6 +43,7 @@ kotlin {
         compilations.getByName("main").defaultSourceSet.kotlin.srcDir(paymentSources)
     }
     sourceSets.commonMain.dependencies {
+        if (useKoris && costMode == null) implementation("org.privchat:koris-kotlin:0.1.0-SNAPSHOT")
         implementation(project(":downstream-contract:api"))
         implementation("com.netonstream:neton-core")
         implementation("com.netonstream:neton-routing")

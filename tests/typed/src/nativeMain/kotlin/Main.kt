@@ -19,19 +19,24 @@ import neton.routing.get
 import neton.routing.post
 import neton.routing.routing
 
-private class Releases : ExternalConfigSource {
-    @kotlin.concurrent.Volatile var release = "first"
-    @kotlin.concurrent.Volatile var discoverable = false
+// Keep each line in one native write so the async logger cannot split the marker and newline.
+private fun diagnostic(message: String) = print("PAYMENT_DIAG $message\n")
+
+internal abstract class Releases : ExternalConfigSource {
     val rejected = CompletableDeferred<Unit>()
-    override suspend fun currentRelease() = release
-    override suspend fun readRelease(release: String) = mapOf(
+    abstract suspend fun publish(expected: String, next: String)
+    abstract suspend fun addresses(): List<IpAddress>
+    abstract suspend fun register()
+    abstract suspend fun unregister()
+}
+
+internal fun releaseFiles(release: String) = mapOf(
         "window.conf" to "acceptSeconds = " + if (release == "second") 60 else 120,
         "delivery.conf" to "retentionSeconds = " + when (release) {
             "first" -> 600
             "bad" -> 30
             else -> 900
         })
-}
 
 private val scope = OutboxScope("payments", "local", "payment")
 private val writer = OutboxWriter("outbox-fixture", getEnv("WRITER_GENERATION")?.toLong() ?: 1L)
@@ -50,8 +55,11 @@ fun main(args: Array<String>) {
         }
         return
     }
+    withReleases { runPayment(args, it) }
+}
+
+private fun runPayment(args: Array<String>, releases: Releases) {
     val port = getEnv("PORT")!!.toInt()
-    val releases = Releases()
     lateinit var logic: PaymentQueries
     lateinit var configs: ConfigRegistry
     val handlers = EventHandlers(scope, "history")
@@ -70,9 +78,7 @@ fun main(args: Array<String>) {
         }
         externalConfig(releases, setOf("delivery.conf", "window.conf"), 100, 100) {}
         serviceClients {
-            val addresses = ServiceAddressSource {
-                if (releases.discoverable) listOf(IpAddress.parse("127.0.0.1")!!) else emptyList()
-            }
+            val addresses = ServiceAddressSource(releases::addresses)
             val endpoint = service("payment", "http://payment.test:$port", addresses,
                 OutboundAddressPolicy(setOf(port), setOf("payment.test"), listOf(IpNetwork.parse("127.0.0.1/32"))),
                 directory = ServiceAddressDirectory(addresses, 50.milliseconds, retryDelay = 50.milliseconds),
@@ -100,18 +106,18 @@ fun main(args: Array<String>) {
             get("/ready") { it.response.text("ready") }
             post("/verify") { ctx ->
                 val pinned = configs.snapshot()
-                releases.release = "bad"
+                releases.publish("first", "bad")
                 withTimeout(5000) { releases.rejected.await() }
                 check(logic.policy.snapshot().release == "first")
-                println("PAYMENT_DIAG config_rejected active=${logic.policy.snapshot().release}")
-                releases.release = "second"
+                diagnostic("config_rejected active=${logic.policy.snapshot().release}")
+                releases.publish("bad", "second")
                 withTimeout(5000) { while (logic.policy.snapshot().release != "second") delay(20) }
                 check(logic.policy.current().retentionSeconds == 900L && logic.window.current().acceptSeconds == 60L)
                 check(pinned.get<DeliveryPolicy>().retentionSeconds == 600L && pinned.get<Window>().acceptSeconds == 120L)
                 val api = logic.payment
                 check(runCatching { api.packet(1) }.exceptionOrNull() is ServiceAddressesUnavailable)
-                println("PAYMENT_DIAG discovery_empty target=payment active=${logic.policy.snapshot().release}")
-                releases.discoverable = true
+                diagnostic("discovery_empty target=payment active=${logic.policy.snapshot().release}")
+                releases.register()
                 withTimeout(5000) {
                     while (true) {
                         try {
@@ -120,7 +126,7 @@ fun main(args: Array<String>) {
                         } catch (_: ServiceAddressesUnavailable) { delay(20) }
                     }
                 }
-                println("PAYMENT_DIAG discovery_recovered target=payment active=${logic.policy.snapshot().release}")
+                diagnostic("discovery_recovered target=payment active=${logic.policy.snapshot().release}")
                 check(api.transfer(2) == DeliveryStatus("PROCESSING", null))
                 check(api.lookup("RED_PACKET", 1) == "PROCESSING")
                 check(api.missing() == null)
@@ -131,6 +137,8 @@ fun main(args: Array<String>) {
                 check(api.packet(1) == DeliveryStatus("DELIVERED", "101"))
                 check(api.transfer(2) == DeliveryStatus("DELIVERED", "102"))
                 check(api.status(receipts.last()) == listOf(api.transfer(2)))
+                releases.unregister()
+                check(releases.addresses().isEmpty())
                 ctx.response.text("PASS")
             }
         }
@@ -173,7 +181,7 @@ private suspend fun verify(db: DbContext, target: DbContext, receipts: List<Deli
             val subscription = row.string("target_id")
             val operation = row.string("child")
             check(children.getOrPut(subscription) { operation } == operation)
-            println("PAYMENT_DIAG $state invocation=$id operation=$operation target=$subscription pinned=${pinned.release}")
+            diagnostic("$state invocation=$id operation=$operation target=$subscription pinned=${pinned.release}")
         }
     }
     observe("READY")
