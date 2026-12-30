@@ -70,13 +70,13 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           repository: privchat/koris-kotlin
-          ref: 9784b9cdbb12edd266a03a19fb02fcf6b5465d51
+          ref: 482c0ab1ab2ddd8d10e1b20eac0e53c9571a3275
           path: Neton/koris-kotlin
           persist-credentials: false
       - uses: actions/checkout@v7.0.1
         with:
           repository: privchat/Koris
-          ref: 03a403f4f70968eb6d0e7a6da05d6b8883629c8c
+          ref: 5c8d5632b091fd57d43a631c110f85f3a9d144e0
           path: Koris
           persist-credentials: false
       - uses: actions/setup-java@v6.3.0
