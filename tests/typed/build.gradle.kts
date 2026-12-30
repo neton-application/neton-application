@@ -43,7 +43,7 @@ kotlin {
         compilations.getByName("main").defaultSourceSet.kotlin.srcDir(paymentSources)
     }
     sourceSets.commonMain.dependencies {
-        if (useKoris && costMode == null) implementation("org.privchat:koris-kotlin:0.1.0-SNAPSHOT")
+        if (useKoris && costMode == null) implementation("com.netonstream:koris-kotlin:0.1.0")
         implementation(project(":downstream-contract:api"))
         implementation("com.netonstream:neton-core")
         implementation("com.netonstream:neton-routing")
